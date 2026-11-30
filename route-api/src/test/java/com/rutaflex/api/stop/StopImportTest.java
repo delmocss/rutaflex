@@ -269,6 +269,10 @@ class StopImportTest extends AbstractApiTest {
                 List<Future<Integer>> results = new ArrayList<>();
                 for (String csv : List.of(first, second)) {
                     Callable<Integer> request = () -> {
+                        // El usuario simulado es local a cada hilo: cada peticion concurrente lleva el suyo.
+                        org.springframework.security.test.context.TestSecurityContextHolder.setAuthentication(
+                                new org.springframework.security.authentication.TestingAuthenticationToken(
+                                        "tester", "n/a", "ROLE_COORDINADOR"));
                         go.await();
                         return post(csv, DAY, true).andReturn().getResponse().getStatus();
                     };

@@ -106,3 +106,68 @@ export interface StopInput {
   windowStart?: string | null;
   windowEnd?: string | null;
 }
+
+// ---- sesion y usuarios ----
+
+export type Role = 'COORDINADOR' | 'REPARTIDOR';
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  role: Role;
+  /** Solo los repartidores tienen furgoneta. */
+  vehicleId: string | null;
+}
+
+export interface LoginResult {
+  accessToken: string;
+  tokenType: string;
+  /** Cuando caduca el token (ISO). */
+  expiresAt: string;
+  user: AuthUser;
+}
+
+export interface AuthConfig {
+  /** La API tiene cuentas de demostracion con contrasena publica. */
+  demo: boolean;
+}
+
+export interface UserInput {
+  username: string;
+  password: string;
+  role: Role;
+  vehicleId: string | null;
+}
+
+// ---- ruta del repartidor ----
+
+export interface DriverStop {
+  sequence: number;
+  id: string;
+  address: string;
+  location: GeoPoint;
+  parcels: number;
+  windowStart?: string | null;
+  windowEnd?: string | null;
+  /** Hora estimada de inicio de la atencion, "HH:mm:ss". */
+  estimatedArrival: string;
+}
+
+export interface DriverRoute {
+  jobId: string;
+  deliveryDate: string;
+  calculatedAt: string;
+  vehicle: {
+    id: string;
+    name: string;
+    capacityParcels: number;
+    shiftStart: string;
+    shiftEnd: string;
+  };
+  depot: { name: string; address: string; location: GeoPoint };
+  distanceKm: number;
+  parcels: number;
+  /** Las paradas del dia cambiaron despues de calcular esta ruta. */
+  outdated: boolean;
+  stops: DriverStop[];
+}

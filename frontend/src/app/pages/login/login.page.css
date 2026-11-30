@@ -1,0 +1,53 @@
+:host {
+  display: block;
+  flex: 1;
+}
+
+main {
+  display: grid;
+  place-items: start center;
+  padding: 56px 16px;
+}
+
+.panel {
+  display: grid;
+  gap: 18px;
+  width: min(100%, 420px);
+  padding: 28px;
+}
+
+h1 {
+  font-size: 26px;
+  letter-spacing: -0.02em;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+form {
+  display: grid;
+  gap: 14px;
+}
+
+.btn-lg {
+  width: 100%;
+}
+
+.demo {
+  display: grid;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.demo-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.back {
+  font-size: 13px;
+}

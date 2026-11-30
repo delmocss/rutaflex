@@ -62,6 +62,18 @@ class OptimizationJobRepository {
         return statement.param("limit", limit).query(OptimizationJobRepository::map).list();
     }
 
+    /** Los trabajos completados de un almacén, los más recientes primero (opcionalmente solo de un día). */
+    List<Row> recentCompleted(UUID warehouseId, LocalDate date, int limit) {
+        String filter = date == null ? "" : "AND delivery_date = :date ";
+        var statement = jdbc.sql("SELECT " + COLUMNS + " FROM optimization_job WHERE warehouse_id = :warehouse "
+                + "AND status = 'COMPLETED' " + filter + "ORDER BY finished_at DESC, id LIMIT :limit")
+                .param("warehouse", warehouseId);
+        if (date != null) {
+            statement = statement.param("date", date);
+        }
+        return statement.param("limit", limit).query(OptimizationJobRepository::map).list();
+    }
+
     boolean markRunning(UUID id) {
         return jdbc.sql("""
                         UPDATE optimization_job SET status = 'RUNNING', started_at = now()

@@ -146,6 +146,19 @@ export class PlanStore {
     }
   }
 
+  /** Olvida todo (al cerrar sesión): los datos no deben quedar a la vista del siguiente usuario de la pestaña. */
+  reset(): void {
+    this.latest++; // lo que esté en vuelo se descarta al llegar
+    this.warehouses.set([]);
+    this.warehouse.set(null);
+    this.vehicles.set([]);
+    this.days.set([]);
+    this.selectedDate.set(null);
+    this.stops.set([]);
+    this.selectedStopId.set(null);
+    this.error.set(null);
+  }
+
   selectStop(id: string | null): void {
     this.selectedStopId.set(id);
   }

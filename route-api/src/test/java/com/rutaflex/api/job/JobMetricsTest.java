@@ -23,7 +23,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.kafka.core.KafkaTemplate;
 
 /**
  * Las métricas de las optimizaciones. El registro es compartido por todos los tests del contexto, así que cada
@@ -35,7 +34,7 @@ class JobMetricsTest extends AbstractApiTest {
     MeterRegistry registry;
 
     @Autowired
-    KafkaTemplate<String, String> kafka;
+    JobEventsListener listener;
 
     @Autowired
     ObjectMapper json;
@@ -70,8 +69,19 @@ class JobMetricsTest extends AbstractApiTest {
         return id;
     }
 
+    /**
+     * Entrega el mensaje al listener directamente, sin pasar por Kafka. Hay varios contextos de Spring en caché
+     * (cada uno con su listener y su registro de métricas) y Kafka reparte el mensaje al primero que lo coge, que
+     * puede no ser el de este test: las métricas se anotan en el registro de quien lo procesa. Llamando al
+     * listener de este contexto, la prueba mide el registro que de verdad se está comprobando.
+     */
     private void publish(String topic, UUID id, Object event) throws Exception {
-        kafka.send(topic, id.toString(), json.writeValueAsString(event)).get();
+        String payload = json.writeValueAsString(event);
+        switch (topic) {
+            case Topics.OPTIMIZATION_COMPLETED -> listener.onCompleted(payload);
+            case Topics.OPTIMIZATION_FAILED -> listener.onFailed(payload);
+            default -> listener.onStarted(payload);
+        }
     }
 
     private OptimizationCompleted completed(UUID id, double totalKm, double baselineKm, long millis) {

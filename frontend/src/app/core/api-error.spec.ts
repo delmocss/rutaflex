@@ -106,8 +106,8 @@ describe('translateApiText', () => {
 
   it('lo que no conoce lo deja tal cual, sin perder informacion', () => {
     expect(translateApiText('something new from the API')).toBe('something new from the API');
-    expect(translateApiText('line 7: address size must be between 0 and 200')).toBe(
-      'Línea 7 · address: size must be between 0 and 200',
+    expect(translateApiText('line 7: address must be a palindrome')).toBe(
+      'Línea 7 · address: must be a palindrome',
     );
   });
 });
