@@ -25,7 +25,15 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
 
   return next(outgoing).pipe(
     catchError((error: unknown) => {
-      if (error instanceof HttpErrorResponse && error.status === 401 && token && !isLogin) {
+      // Solo si la sesión sigue siendo la MISMA con la que se envió la petición: un 401 tardío de una petición vieja no
+      // debe cerrar una sesión nueva y válida, y varias peticiones que fallan a la vez provocan una sola redirección.
+      if (
+        error instanceof HttpErrorResponse &&
+        error.status === 401 &&
+        token &&
+        !isLogin &&
+        auth.token() === token
+      ) {
         auth.expire();
         void router.navigate(['/login'], {
           queryParams: { returnUrl: router.url, expired: 1 },

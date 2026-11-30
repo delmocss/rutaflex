@@ -49,6 +49,8 @@ rutaflex:
     bootstrap:
       username: ${RUTAFLEX_BOOTSTRAP_USERNAME:}
       password: ${RUTAFLEX_BOOTSTRAP_PASSWORD:}
+    # Intentos de inicio de sesion fallidos seguidos (por origen y usuario) antes de bloquear un minuto.
+    max-login-failures: ${RUTAFLEX_MAX_LOGIN_FAILURES:5}
   jobs:
     # Un trabajo QUEUED o RUNNING que lleva mas de esto sin terminar se marca FAILED: es la red de seguridad
     # frente a mensajes perdidos, para que ningun trabajo bloquee su almacen y dia para siempre.
@@ -57,6 +59,10 @@ rutaflex:
 
 server:
   port: ${PORT:8080}
+  # Detras de un proxy con TLS: `native` hace que se use la IP real del cliente (X-Forwarded-For) y solo la acepta de
+  # proxies de confianza. Sin ello, todos los clientes comparten la IP del proxy (y el limite de intentos de login
+  # deja de distinguirlos). El valor por defecto no confia en ninguna cabecera.
+  forward-headers-strategy: ${RUTAFLEX_FORWARD_HEADERS:none}
 
 management:
   endpoints:

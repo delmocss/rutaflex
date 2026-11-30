@@ -98,8 +98,14 @@ class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, UserAuthenticationConverter converter,
                                             ObjectMapper json) throws Exception {
-        AuthenticationEntryPoint unauthorised = (request, response, ex) -> problem(response, json,
-                HttpStatus.UNAUTHORIZED, "Authentication is required", true);
+        AuthenticationEntryPoint unauthorised = (request, response, ex) -> {
+            if (ex instanceof AuthenticationUnavailableException) {
+                problem(response, json, HttpStatus.SERVICE_UNAVAILABLE, "The service is temporarily unavailable",
+                        false);
+            } else {
+                problem(response, json, HttpStatus.UNAUTHORIZED, "Authentication is required", true);
+            }
+        };
         AccessDeniedHandler forbidden = (request, response, ex) -> problem(response, json,
                 HttpStatus.FORBIDDEN, "You do not have permission to do this", false);
 

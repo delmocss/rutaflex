@@ -34,32 +34,42 @@ describe('DoneStops', () => {
   });
 
   it('marca y desmarca una parada, y lo recuerda', () => {
-    expect([...done.toggle('job1', 's1')]).toEqual(['s1']);
-    expect([...done.toggle('job1', 's2')].sort()).toEqual(['s1', 's2']);
-    expect([...done.toggle('job1', 's1')]).toEqual(['s2']);
-    expect([...done.load('job1')]).toEqual(['s2']);
+    expect([...done.toggle('ana', 'job1', 's1')]).toEqual(['s1']);
+    expect([...done.toggle('ana', 'job1', 's2')].sort()).toEqual(['s1', 's2']);
+    expect([...done.toggle('ana', 'job1', 's1')]).toEqual(['s2']);
+    expect([...done.load('ana', 'job1')]).toEqual(['s2']);
   });
 
   it('cada plan tiene su propio avance: uno nuevo empieza de cero', () => {
-    done.toggle('job1', 's1');
+    done.toggle('ana', 'job1', 's1');
 
-    expect(done.load('job2').size).toBe(0);
+    expect(done.load('ana', 'job2').size).toBe(0);
+  });
+
+  it('en un dispositivo compartido, un repartidor no ve el avance de otro', () => {
+    done.toggle('ana', 'job1', 's1');
+    done.toggle('luis', 'job1', 's2');
+
+    expect([...done.load('ana', 'job1')]).toEqual(['s1']);
+    expect([...done.load('luis', 'job1')]).toEqual(['s2']);
+    expect(done.load('rosa', 'job1').size).toBe(0);
   });
 
   it('un valor guardado corrupto o con otro formato no rompe nada', () => {
-    storage.data.set('rutaflex.done.job1', '{rota');
-    expect(done.load('job1').size).toBe(0);
-    storage.data.set('rutaflex.done.job1', JSON.stringify({ no: 'es lista' }));
-    expect(done.load('job1').size).toBe(0);
-    storage.data.set('rutaflex.done.job1', JSON.stringify(['ok', 5, null, 'tambien']));
-    expect([...done.load('job1')]).toEqual(['ok', 'tambien']);
+    const key = 'rutaflex.done.ana.job1';
+    storage.data.set(key, '{rota');
+    expect(done.load('ana', 'job1').size).toBe(0);
+    storage.data.set(key, JSON.stringify({ no: 'es lista' }));
+    expect(done.load('ana', 'job1').size).toBe(0);
+    storage.data.set(key, JSON.stringify(['ok', 5, null, 'tambien']));
+    expect([...done.load('ana', 'job1')]).toEqual(['ok', 'tambien']);
   });
 
   it('sin almacenamiento sigue funcionando (sin recordar)', () => {
     storage.fail = true;
 
-    expect(() => done.toggle('job1', 's1')).not.toThrow();
-    expect(done.load('job1').size).toBe(0);
+    expect(() => done.toggle('ana', 'job1', 's1')).not.toThrow();
+    expect(done.load('ana', 'job1').size).toBe(0);
   });
 });
 

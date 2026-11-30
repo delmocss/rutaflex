@@ -96,6 +96,9 @@ class RutaFlexEndToEndIT {
                         "DB_PASSWORD", postgis.getPassword(),
                         "KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers(),
                         "RUTAFLEX_JWT_SECRET", "e2e-secret-e2e-secret-e2e-secret-123456",
+                        // Mientras el servicio acaba de arrancar, la espera del login puede fallar varias veces seguidas:
+                        // el límite de intentos no debe bloquear a la propia prueba.
+                        "RUTAFLEX_MAX_LOGIN_FAILURES", "1000",
                         "RUTAFLEX_BOOTSTRAP_USERNAME", ADMIN_USER,
                         "RUTAFLEX_BOOTSTRAP_PASSWORD", ADMIN_PASSWORD),
                 "--rutaflex.sample-data.enabled=true", "--rutaflex.sample-data.delivery-date=" + SAMPLE_DAY);

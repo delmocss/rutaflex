@@ -12,6 +12,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.jayway.jsonpath.JsonPath;
 import com.rutaflex.api.AbstractApiTest;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -187,5 +193,58 @@ class UserApiTest extends AbstractApiTest {
 
         mvc.perform(get("/api/users").header("Authorization", "Bearer " + coordinator))
                 .andExpect(jsonPath("$[?(@.username=='rosa')].vehicleId").value(org.hamcrest.Matchers.contains((String) null)));
+    }
+
+    @Test
+    void twoCoordinatorsDeletingEachOtherAtTheSameTimeNeverLeaveTheSystemWithoutOne() throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 25; round++) {
+                userService.list().stream().filter(u -> !u.username().equals("ana"))
+                        .forEach(u -> userService.delete(u.id(), UUID.randomUUID()));
+                AppUser ana = userService.list().stream().filter(u -> u.username().equals("ana")).findFirst()
+                        .orElseThrow();
+                AppUser luis = userService.create("luis", "password-123", Role.COORDINADOR, null);
+                CountDownLatch go = new CountDownLatch(1);
+                Callable<Boolean> anaDeletesLuis = () -> {
+                    go.await();
+                    return tryDelete(luis.id(), ana.id());
+                };
+                Callable<Boolean> luisDeletesAna = () -> {
+                    go.await();
+                    return tryDelete(ana.id(), luis.id());
+                };
+                Future<Boolean> first = pool.submit(anaDeletesLuis);
+                Future<Boolean> second = pool.submit(luisDeletesAna);
+                go.countDown();
+
+                int deleted = (result(first) ? 1 : 0) + (result(second) ? 1 : 0);
+
+                assertThat(deleted).as("round " + round + ": exactly one deletion succeeds").isEqualTo(1);
+                assertThat(userService.list().stream().filter(u -> u.role() == Role.COORDINADOR).count())
+                        .as("round " + round + ": one coordinator remains").isEqualTo(1);
+                // Se restablece a "ana" para la siguiente ronda.
+                if (userService.list().stream().noneMatch(u -> u.username().equals("ana"))) {
+                    userService.create("ana", "password-123", Role.COORDINADOR, null);
+                    userService.list().stream().filter(u -> u.username().equals("luis"))
+                            .forEach(u -> userService.delete(u.id(), UUID.randomUUID()));
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private boolean tryDelete(UUID id, UUID requestedBy) {
+        try {
+            userService.delete(id, requestedBy);
+            return true;
+        } catch (com.rutaflex.api.common.ConflictException e) {
+            return false;
+        }
+    }
+
+    private static boolean result(Future<Boolean> future) throws InterruptedException, ExecutionException {
+        return future.get();
     }
 }

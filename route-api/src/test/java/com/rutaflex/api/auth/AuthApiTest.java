@@ -12,6 +12,12 @@ import com.jayway.jsonpath.JsonPath;
 import com.rutaflex.api.AbstractApiTest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
@@ -130,5 +136,40 @@ class AuthApiTest extends AbstractApiTest {
     @Test
     void theDemoFlagIsPublicAndOffByDefault() throws Exception {
         mvc.perform(get("/api/auth/config")).andExpect(status().isOk()).andExpect(jsonPath("$.demo").value(false));
+    }
+
+    @Test
+    void twentyParallelGuessesAreNotAllChecked() throws Exception {
+        userService.create("victima", "password-123", Role.COORDINADOR, null);
+        ExecutorService pool = Executors.newFixedThreadPool(20);
+        try {
+            CountDownLatch go = new CountDownLatch(1);
+            List<Future<Integer>> statuses = new ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                String guess = "intento-" + i;
+                statuses.add(pool.submit(() -> {
+                    go.await();
+                    return attempt("victima", guess).andReturn().getResponse().getStatus();
+                }));
+            }
+            go.countDown();
+
+            int rejectedAsWrong = 0;
+            int blocked = 0;
+            for (Future<Integer> status : statuses) {
+                int code = status.get();
+                if (code == 401) {
+                    rejectedAsWrong++;
+                } else if (code == 429) {
+                    blocked++;
+                }
+            }
+
+            // Solo 5 llegan a comprobar la contraseña; los otros 15 se bloquean sin comprobarla.
+            assertThat(rejectedAsWrong).isEqualTo(5);
+            assertThat(blocked).isEqualTo(15);
+        } finally {
+            pool.shutdownNow();
+        }
     }
 }

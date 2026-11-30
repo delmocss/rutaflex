@@ -12,14 +12,17 @@ export const DONE_STORAGE = new InjectionToken<Pick<Storage, 'getItem' | 'setIte
   },
 );
 
-/** Paradas que el repartidor ha marcado como entregadas, por plan (un plan nuevo empieza de cero). */
+/**
+ * Paradas que el repartidor ha marcado como entregadas, por usuario y plan (un plan nuevo empieza de cero, y en un
+ * dispositivo compartido un repartidor no ve el avance de otro).
+ */
 @Injectable({ providedIn: 'root' })
 export class DoneStops {
   private readonly storage = inject(DONE_STORAGE);
 
-  load(jobId: string): Set<string> {
+  load(scope: string, jobId: string): Set<string> {
     try {
-      const raw = this.storage.getItem(this.key(jobId));
+      const raw = this.storage.getItem(this.key(scope, jobId));
       const parsed: unknown = raw ? JSON.parse(raw) : [];
       return new Set(
         Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [],
@@ -30,20 +33,20 @@ export class DoneStops {
   }
 
   /** Marca o desmarca una parada y devuelve el conjunto nuevo. */
-  toggle(jobId: string, stopId: string): Set<string> {
-    const done = this.load(jobId);
+  toggle(scope: string, jobId: string, stopId: string): Set<string> {
+    const done = this.load(scope, jobId);
     if (!done.delete(stopId)) {
       done.add(stopId);
     }
     try {
-      this.storage.setItem(this.key(jobId), JSON.stringify([...done]));
+      this.storage.setItem(this.key(scope, jobId), JSON.stringify([...done]));
     } catch {
       // Sin almacenamiento: la marca vale solo mientras la página siga abierta.
     }
     return done;
   }
 
-  private key(jobId: string): string {
-    return `rutaflex.done.${jobId}`;
+  private key(scope: string, jobId: string): string {
+    return `rutaflex.done.${scope}.${jobId}`;
   }
 }

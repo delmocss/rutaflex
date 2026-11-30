@@ -65,6 +65,14 @@ class UserRepository {
         return jdbc.sql("SELECT count(*) FROM app_user").query(Long.class).single();
     }
 
+    /**
+     * Bloqueo (hasta el fin de la transacción) para comprobar y borrar coordinadores sin que dos peticiones
+     * simultáneas se salten la comprobación del último coordinador.
+     */
+    void lockCoordinators() {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtext('app_user.coordinators'))").query().singleRow();
+    }
+
     /** Cuántos coordinadores hay (para no dejar el sistema sin ninguno). */
     long countByRole(Role role) {
         return jdbc.sql("SELECT count(*) FROM app_user WHERE role = :role").param("role", role.name())

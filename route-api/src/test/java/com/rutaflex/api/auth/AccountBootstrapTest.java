@@ -2,16 +2,27 @@ package com.rutaflex.api.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.rutaflex.api.AbstractApiTest;
+import com.rutaflex.api.vehicle.VehicleService;
+import com.rutaflex.api.warehouse.WarehouseService;
+import jakarta.validation.Validation;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.test.context.support.WithAnonymousUser;
 import org.springframework.test.context.TestPropertySource;
@@ -47,6 +58,43 @@ class AccountBootstrapTest {
         var second = new SecurityConfig().jwtKey(properties(null, false));
 
         assertThat(first.getEncoded()).hasSize(32).isNotEqualTo(second.getEncoded());
+    }
+
+    private static AccountBootstrap bootstrapWith(String username, String password, UserService users) {
+        AuthProperties props = new AuthProperties("0123456789abcdef0123456789abcdef", Duration.ofHours(8), false,
+                new AuthProperties.Bootstrap(username, password), 5, Duration.ofMinutes(1));
+        return new AccountBootstrap(props, users, mock(WarehouseService.class), mock(VehicleService.class),
+                Validation.buildDefaultValidatorFactory().getValidator());
+    }
+
+    @ParameterizedTest(name = "usuario «{0}» con contraseña «{1}» -> no arranca")
+    @CsvSource({"jefe,corta", "x,una-clave-larga-ok", "'con espacio',una-clave-larga-ok", "jefe/barra,una-clave-larga-ok"})
+    void aBootstrapAccountThatBreaksTheRulesStopsTheStartupInsteadOfCreatingAWeakAccount(String username,
+                                                                                         String password) {
+        UserService users = mock(UserService.class);
+        when(users.count()).thenReturn(0L);
+
+        assertThatThrownBy(() -> bootstrapWith(username, password, users).run(null))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("bootstrap account is not valid");
+        verify(users, never()).create(any(), any(), any(), any());
+    }
+
+    @Test
+    void aPasswordOverBcryptsByteLimitAlsoStopsTheStartup() {
+        UserService users = mock(UserService.class);
+        when(users.count()).thenReturn(0L);
+
+        assertThatThrownBy(() -> bootstrapWith("jefe", "é".repeat(40), users).run(null))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("72 bytes");
+    }
+
+    @Test
+    void ifAnotherInstanceCreatedTheFirstCoordinatorAtTheSameTimeThatIsNotAnError() {
+        UserService users = mock(UserService.class);
+        when(users.count()).thenReturn(0L);
+        when(users.create(any(), any(), any(), any())).thenThrow(new DuplicateKeyException("already there"));
+
+        bootstrapWith("jefe", "clave-inicial-1", users).run(null); // no lanza
     }
 
     // ---- primer coordinador ----
@@ -142,6 +190,16 @@ class AccountBootstrapTest {
             // La cuenta que ya existía conserva su contraseña: no se pisa con la pública.
             assertThat(userService.authenticate("coordinador", "mi-propia-clave")).isPresent();
             assertThat(userService.authenticate("coordinador", AccountBootstrap.DEMO_PASSWORD)).isEmpty();
+        }
+
+        @Test
+        void demoAccountsAreNeverCreatedInADatabaseThatAlreadyHasRealAccounts() {
+            userService.create("ana", "password-123", Role.COORDINADOR, null);
+
+            assertThatThrownBy(() -> bootstrap.run(null)).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("real accounts").hasMessageContaining("ana");
+            assertThat(userService.list()).extracting(AppUser::username).containsExactly("ana");
+            assertThat(userService.exists("coordinador")).isFalse();
         }
 
         @Test

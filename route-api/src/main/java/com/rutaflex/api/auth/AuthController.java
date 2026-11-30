@@ -46,17 +46,18 @@ class AuthController {
 
     @PostMapping("/api/auth/login")
     LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
-        String key = http.getRemoteAddr() + "|" + UserService.normalise(request.username());
-        long blockedFor = throttle.blockedFor(key);
-        if (blockedFor > 0) {
-            throw new AuthExceptions.TooManyAttempts(blockedFor);
+        String origin = http.getRemoteAddr();
+        String username = UserService.normalise(request.username());
+        // El intento se reserva ANTES de comprobar la contraseña: una ráfaga en paralelo no se cuela.
+        long wait = throttle.acquire(origin, username);
+        if (wait > 0) {
+            throw new AuthExceptions.TooManyAttempts(wait);
         }
         AppUser user = users.authenticate(request.username(), request.password()).orElse(null);
         if (user == null) {
-            throttle.failed(key);
-            throw new AuthExceptions.InvalidCredentials();
+            throw new AuthExceptions.InvalidCredentials(); // el intento ya está contado
         }
-        throttle.succeeded(key);
+        throttle.succeeded(origin, username);
         TokenService.IssuedToken token = tokens.issue(user);
         return new LoginResponse(token.value(), "Bearer", token.expiresAt(), UserResponse.of(user));
     }

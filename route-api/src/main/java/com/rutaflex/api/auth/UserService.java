@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class UserService {
@@ -64,8 +65,14 @@ public class UserService {
         return found.filter(credentials -> matches).map(UserRepository.Credentials::user);
     }
 
-    /** No se puede borrar el propio usuario ni al último coordinador: el sistema quedaría sin nadie que lo gestione. */
+    /**
+     * No se puede borrar el propio usuario ni al último coordinador: el sistema quedaría sin nadie que lo gestione.
+     * La comprobación y el borrado van en una transacción con un bloqueo, porque si no dos coordinadores que se
+     * borran mutuamente a la vez verían los dos «quedan 2» y se borrarían los dos.
+     */
+    @Transactional
     public void delete(UUID id, UUID requestedBy) {
+        users.lockCoordinators();
         AppUser user = users.findById(id).orElseThrow(() -> new NotFoundException("User", id));
         if (id.equals(requestedBy)) {
             throw new ConflictException("You cannot delete your own account");

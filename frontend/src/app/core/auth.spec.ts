@@ -262,6 +262,52 @@ describe('auth', () => {
       expect(navigate).not.toHaveBeenCalled();
     });
 
+    it('un 401 tardío de una petición vieja no cierra una sesión nueva', async () => {
+      configure(session('COORDINADOR')); // token «tok-123»
+      const router = TestBed.inject(Router);
+      const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const http = TestBed.inject(HttpClient);
+      const controller = TestBed.inject(HttpTestingController);
+      const store = TestBed.inject(AuthStore);
+
+      // Una petición sale con el token viejo...
+      http.get('/api/warehouses').subscribe({ error: () => undefined });
+      const slow = controller.expectOne('/api/warehouses');
+      // ...mientras el usuario cierra sesión y vuelve a entrar con otro token.
+      store.logout();
+      const login = store.login('ana', 'secreta-123');
+      controller.expectOne('/api/auth/login').flush({
+        accessToken: 'tok-NUEVO',
+        tokenType: 'Bearer',
+        expiresAt: inAnHour(),
+        user: user(),
+      });
+      await login;
+      // Llega tarde el 401 de la petición vieja.
+      slow.flush({}, { status: 401, statusText: 'Unauthorized' });
+
+      expect(store.authenticated()).toBe(true);
+      expect(store.token()).toBe('tok-NUEVO');
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('varias peticiones que fallan con 401 a la vez provocan una sola redirección', () => {
+      configure(session('COORDINADOR'));
+      const router = TestBed.inject(Router);
+      const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const http = TestBed.inject(HttpClient);
+      const controller = TestBed.inject(HttpTestingController);
+
+      for (const path of ['/api/warehouses', '/api/stops', '/api/optimizations']) {
+        http.get(path).subscribe({ error: () => undefined });
+      }
+      for (const call of controller.match(() => true)) {
+        call.flush({}, { status: 401, statusText: 'Unauthorized' });
+      }
+
+      expect(navigate).toHaveBeenCalledTimes(1);
+    });
+
     it('un 403 mantiene la sesión: se tiene sesión, falta permiso', () => {
       configure(session('REPARTIDOR'));
       const router = TestBed.inject(Router);

@@ -10,6 +10,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { describeError } from '../../core/api-error';
 import { ApiService } from '../../core/api.service';
+import { AuthStore } from '../../core/auth.store';
 import { DoneStops } from '../../core/done-stops';
 import { driverToMapRoute, formatDay, formatKm, formatTime, windowLabel } from '../../core/domain';
 import { DriverRoute, Warehouse } from '../../core/models';
@@ -28,6 +29,7 @@ type View = 'loading' | 'ready' | 'empty' | 'unassigned' | 'error';
 export class MyRoutePage implements OnInit {
   private readonly api = inject(ApiService);
   private readonly doneStops = inject(DoneStops);
+  private readonly auth = inject(AuthStore);
 
   protected readonly day = formatDay;
   protected readonly km = formatKm;
@@ -79,7 +81,7 @@ export class MyRoutePage implements OnInit {
     try {
       const route = await firstValueFrom(this.api.myRoute());
       this.route.set(route);
-      this.done.set(this.doneStops.load(route.jobId));
+      this.done.set(this.doneStops.load(this.scope(), route.jobId));
       this.view.set('ready');
     } catch (error) {
       const problem = describeError(error);
@@ -92,8 +94,13 @@ export class MyRoutePage implements OnInit {
   protected toggle(stopId: string): void {
     const route = this.route();
     if (route) {
-      this.done.set(this.doneStops.toggle(route.jobId, stopId));
+      this.done.set(this.doneStops.toggle(this.scope(), route.jobId, stopId));
     }
+  }
+
+  /** Las marcas son de este usuario: otro repartidor en el mismo dispositivo no las ve. */
+  private scope(): string {
+    return this.auth.user()?.id ?? 'anonimo';
   }
 
   protected select(stopId: string): void {
