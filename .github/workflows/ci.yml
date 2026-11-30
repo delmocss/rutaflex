@@ -18,7 +18,9 @@ jobs:
           java-version: '21'
           cache: maven
       # Los tests de integracion usan Testcontainers (PostGIS real); los runners de GitHub ya traen Docker.
-      - run: mvn -B verify
+      - name: mvn verify
+        shell: bash
+        run: mvn -B verify 2>&1 | tee mvn.log
 
       # Si algo falla, el motivo queda a la vista sin tener que descargar los logs: cada test fallido y las
       # ultimas lineas de los servicios del test de extremo a extremo salen como anotaciones del check, y los
@@ -26,6 +28,15 @@ jobs:
       - name: Resumen de lo que ha fallado
         if: failure()
         run: |
+          # Lo que dice Maven: errores, caidas de la JVM de pruebas, descargas fallidas, falta de memoria...
+          if [ -f mvn.log ]; then
+            message=$(grep -a -E "ERROR|FAIL|Could not|OutOfMemory|forked VM|Killed|timed out|Timeout" mvn.log | grep -v sasl | cut -c1-250 | head -25 | tr '
+' ' ' | sed 's/%/%25/g' | head -c 4000)
+            echo "::error title=Maven (lineas con errores)::$message"
+            message=$(tail -n 25 mvn.log | cut -c1-250 | tr '
+' ' ' | sed 's/%/%25/g' | head -c 4000)
+            echo "::warning title=Maven (ultimas lineas)::$message"
+          fi
           for report in $(grep -l -E "FAILURE|ERROR" */target/surefire-reports/*.txt */target/failsafe-reports/*.txt 2>/dev/null); do
             message=$(head -c 1800 "$report" | tr '\n' ' ' | sed 's/%/%25/g')
             echo "::error title=$(basename "$report")::$message"
@@ -44,6 +55,7 @@ jobs:
             */target/surefire-reports/
             */target/failsafe-reports/
             e2e-tests/target/e2e-logs/
+            mvn.log
           if-no-files-found: ignore
           retention-days: 7
 
