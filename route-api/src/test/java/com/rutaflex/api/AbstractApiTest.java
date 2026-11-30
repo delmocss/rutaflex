@@ -5,6 +5,7 @@ import com.rutaflex.api.auth.LoginThrottle;
 import com.rutaflex.api.auth.Role;
 import com.rutaflex.api.auth.UserService;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -79,6 +80,20 @@ public abstract class AbstractApiTest {
     void cleanDatabase() {
         // El limitador de intentos vive en memoria: lo que fallo un test no debe bloquear a los siguientes.
         loginThrottle.clear();
+        truncate();
+    }
+
+    /**
+     * Tambien al terminar: la base de datos es compartida por todas las clases, y lo que deja el ultimo test de una
+     * clase no debe afectar al ARRANQUE del contexto de la siguiente (por ejemplo, el modo demo se niega a arrancar
+     * si encuentra cuentas reales). El orden en que se ejecutan las clases cambia de una maquina a otra.
+     */
+    @AfterEach
+    void leaveDatabaseEmpty() {
+        truncate();
+    }
+
+    private void truncate() {
         jdbc.execute("TRUNCATE app_user, optimization_job, delivery_stop, vehicle, warehouse CASCADE");
     }
 }
