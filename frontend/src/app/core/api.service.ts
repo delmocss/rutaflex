@@ -2,7 +2,11 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
+  AuthConfig,
+  AuthUser,
+  DriverRoute,
   ImportResult,
+  LoginResult,
   OptimizationJob,
   Stop,
   StopDay,
@@ -10,6 +14,7 @@ import {
   Vehicle,
   VehicleInput,
   Warehouse,
+  UserInput,
   WarehouseInput,
 } from './models';
 
@@ -91,5 +96,39 @@ export class ApiService {
       params = params.set('date', date);
     }
     return this.http.get<OptimizationJob[]>('/api/optimizations', { params });
+  }
+
+  // ---- sesion y usuarios ----
+
+  authConfig(): Observable<AuthConfig> {
+    return this.http.get<AuthConfig>('/api/auth/config');
+  }
+
+  login(username: string, password: string): Observable<LoginResult> {
+    return this.http.post<LoginResult>('/api/auth/login', { username, password });
+  }
+
+  me(): Observable<AuthUser> {
+    return this.http.get<AuthUser>('/api/auth/me');
+  }
+
+  users(): Observable<AuthUser[]> {
+    return this.http.get<AuthUser[]>('/api/users');
+  }
+
+  createUser(body: UserInput): Observable<AuthUser> {
+    return this.http.post<AuthUser>('/api/users', body);
+  }
+
+  deleteUser(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/users/${id}`);
+  }
+
+  // ---- repartidor ----
+
+  myRoute(date?: string): Observable<DriverRoute> {
+    return this.http.get<DriverRoute>('/api/me/route', {
+      params: date ? new HttpParams().set('date', date) : undefined,
+    });
   }
 }

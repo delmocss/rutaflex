@@ -15,19 +15,37 @@
   </a>
 
   <nav aria-label="Principal">
-    <a routerLink="/planificacion" routerLinkActive="active">Planificación</a>
-    <a routerLink="/resultados" routerLinkActive="active">Resultados</a>
-    <a routerLink="/datos" routerLinkActive="active">Datos</a>
+    @if (auth.isCoordinator()) {
+      <a routerLink="/planificacion" routerLinkActive="active">Planificación</a>
+      <a routerLink="/resultados" routerLinkActive="active">Resultados</a>
+      <a routerLink="/datos" routerLinkActive="active">Datos</a>
+    } @else if (auth.isDriver()) {
+      <a routerLink="/mi-ruta" routerLinkActive="active">Mi ruta</a>
+    }
   </nav>
 
   <span class="spacer"></span>
 
-  @if (store.error()) {
-    <span class="status down" title="No se puede conectar con la API"> Sin conexión </span>
-  } @else if (store.loading()) {
-    <span class="status">Cargando…</span>
+  @if (auth.isCoordinator()) {
+    @if (store.error()) {
+      <span class="status down" title="No se puede conectar con la API"> Sin conexión </span>
+    } @else if (store.loading()) {
+      <span class="status">Cargando…</span>
+    } @else {
+      <span class="status up" title="Conectado con route-api"> Conectado </span>
+    }
+  }
+
+  @if (auth.user(); as user) {
+    <div class="account">
+      <span class="who">
+        <strong>{{ user.username }}</strong>
+        <span class="role">{{ user.role === 'COORDINADOR' ? 'Coordinador' : 'Repartidor' }}</span>
+      </span>
+      <button type="button" class="btn btn-sm" (click)="logout()">Salir</button>
+    </div>
   } @else {
-    <span class="status up" title="Conectado con route-api"> Conectado </span>
+    <a routerLink="/login" class="btn btn-sm btn-primary">Entrar</a>
   }
 </header>
 

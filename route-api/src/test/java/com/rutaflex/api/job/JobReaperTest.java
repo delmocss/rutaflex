@@ -9,9 +9,13 @@ import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 
 /** Con un plazo de 2 s y el vigilante cada 300 ms, comprueba también que está programado de verdad (sin llamarlo a mano). */
+// El contexto se cierra al acabar: su vigilante (plazo de 2 s, cada 300 ms) no debe seguir vivo cerrando los
+// trabajos de los tests que vienen después, que comparten la base de datos.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(properties = {"rutaflex.jobs.timeout=2s", "rutaflex.jobs.reaper-interval=300ms"})
 class JobReaperTest extends AbstractApiTest {
 

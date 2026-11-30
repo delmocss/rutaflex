@@ -32,6 +32,23 @@ const MESSAGES: [RegExp, string][] = [
     /^A resource with the same unique values already exists$/,
     'Ya existe un registro con esos mismos valores únicos.',
   ],
+  // ---- sesion y usuarios ----
+  [/^Invalid username or password$/, 'Usuario o contraseña incorrectos.'],
+  [
+    /^Too many failed attempts, try again later$/,
+    'Demasiados intentos fallidos. Espera un poco antes de volver a probar.',
+  ],
+  [/^You cannot delete your own account$/, 'No puedes borrar tu propia cuenta.'],
+  [/^You cannot delete the last coordinator$/, 'No se puede borrar al último coordinador.'],
+  [/^A coordinator has no vehicle$/, 'Un coordinador no tiene furgoneta.'],
+  [
+    /^No vehicle is assigned to your account$/,
+    'Tu cuenta no tiene furgoneta asignada. Pídele al coordinador que te asigne una.',
+  ],
+  [
+    /^There is no route for your vehicle yet$/,
+    'Todavía no hay ruta para tu furgoneta: aparecerá cuando el coordinador optimice el día.',
+  ],
   // ---- optimizaciones ----
   [
     /^An optimization for this warehouse and day is already in progress$/,
@@ -107,6 +124,13 @@ const LINE_REASONS: [RegExp, string][] = [
   [/^is not a whole number$/, 'no es un número entero'],
   [/^must be a time as HH:mm$/, 'debe ser una hora con formato HH:mm'],
   [/^must not be blank$/, 'no puede estar vacío'],
+  [/^must not be null$/, 'es obligatorio'],
+  [/^size must be between (\d+) and (\d+)$/, 'debe tener entre $1 y $2 caracteres'],
+  [
+    /^may only contain letters, digits, dots, hyphens and underscores$/,
+    'solo puede tener letras, números, puntos, guiones y guiones bajos',
+  ],
+  [/^must be at most 72 bytes$/, 'es demasiado larga (máximo 72 bytes)'],
   [
     /^windowStart and windowEnd must be both set or both empty, and windowStart must be before windowEnd$/,
     'debe tener inicio y fin, y el inicio debe ser anterior al fin',
@@ -129,6 +153,19 @@ export function translateApiText(text: string): string {
     return `Línea ${line[1]} · ${line[2]}: ${translateWith(LINE_REASONS, line[3])}`;
   }
   return translateWith(MESSAGES, text);
+}
+
+/** Mensajes de sesión: 401 (credenciales o sesión caducada), 403 (sin permiso), 429 (demasiados intentos). */
+function authMessage(status: number, body: { detail?: unknown } | null): string {
+  const detail = typeof body?.detail === 'string' ? translateWith(MESSAGES, body.detail) : '';
+  if (status === 429) {
+    return detail || 'Demasiados intentos. Espera un poco antes de volver a probar.';
+  }
+  if (status === 403) {
+    return 'No tienes permiso para hacer esto.';
+  }
+  // 401: si la API explica que las credenciales son incorrectas, se dice; si no, es una sesión caducada.
+  return detail && detail !== body?.detail ? detail : 'Tu sesión ha caducado: vuelve a entrar.';
 }
 
 /** Un valor cualquiera como texto, sin caer en "[object Object]". */
@@ -171,6 +208,9 @@ export function describeError(error: unknown): ApiProblem {
       message: 'El servicio no está disponible temporalmente. Inténtalo de nuevo.',
       details: [],
     };
+  }
+  if (error.status === 401 || error.status === 403 || error.status === 429) {
+    return { message: authMessage(error.status, body), details: [] };
   }
   if (error.status === 413) {
     return { message: 'El fichero supera el límite de 1 MB.', details };
