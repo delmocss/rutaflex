@@ -40,6 +40,15 @@ spring:
       max-request-size: 1MB
 
 rutaflex:
+  security:
+    # Clave para firmar los tokens (al menos 32 caracteres). Sin ella se usa una aleatoria por arranque.
+    jwt-secret: ${RUTAFLEX_JWT_SECRET:}
+    token-ttl: ${RUTAFLEX_TOKEN_TTL:8h}
+    # Cuentas de demostracion con contrasena publica: solo para enseñar el proyecto.
+    demo-users: ${RUTAFLEX_DEMO_USERS:false}
+    bootstrap:
+      username: ${RUTAFLEX_BOOTSTRAP_USERNAME:}
+      password: ${RUTAFLEX_BOOTSTRAP_PASSWORD:}
   jobs:
     # Un trabajo QUEUED o RUNNING que lleva mas de esto sin terminar se marca FAILED: es la red de seguridad
     # frente a mensajes perdidos, para que ningun trabajo bloquee su almacen y dia para siempre.

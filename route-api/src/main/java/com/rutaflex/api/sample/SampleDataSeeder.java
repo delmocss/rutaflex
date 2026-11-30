@@ -33,6 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * borra nada; todo ocurre en una transaccion, asi que un fallo no deja datos a medias.
  */
 @Component
+@org.springframework.core.annotation.Order(10)
 @ConditionalOnProperty(prefix = "rutaflex.sample-data", name = "enabled", havingValue = "true")
 public class SampleDataSeeder implements ApplicationRunner {
 

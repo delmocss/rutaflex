@@ -63,6 +63,11 @@ class RutaFlexEndToEndIT {
     private static Process optimizer;
     private static Path logs;
     private static String api;
+    /** Token del coordinador de arranque: todas las llamadas de gestion lo llevan. */
+    private static String coordinatorToken;
+
+    private static final String ADMIN_USER = "e2e-admin";
+    private static final String ADMIN_PASSWORD = "clave-e2e-1234";
 
     @BeforeAll
     static void startEverything() throws Exception {
@@ -89,11 +94,17 @@ class RutaFlexEndToEndIT {
                         "DB_URL", postgis.getJdbcUrl(),
                         "DB_USER", postgis.getUsername(),
                         "DB_PASSWORD", postgis.getPassword(),
-                        "KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers()),
+                        "KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers(),
+                        "RUTAFLEX_JWT_SECRET", "e2e-secret-e2e-secret-e2e-secret-123456",
+                        "RUTAFLEX_BOOTSTRAP_USERNAME", ADMIN_USER,
+                        "RUTAFLEX_BOOTSTRAP_PASSWORD", ADMIN_PASSWORD),
                 "--rutaflex.sample-data.enabled=true", "--rutaflex.sample-data.delivery-date=" + SAMPLE_DAY);
 
         awaitHealthy("optimizer", "http://localhost:" + optimizerPort, optimizer);
         awaitHealthy("route-api", api, routeApi);
+        // El servicio responde "UP" antes de acabar los runners de arranque (donde se crea el primer coordinador):
+        // se espera a que el login funcione en vez de suponer que ya esta.
+        coordinatorToken = awaitLogin(ADMIN_USER, ADMIN_PASSWORD);
     }
 
     @AfterAll
@@ -256,6 +267,73 @@ class RutaFlexEndToEndIT {
         assertThat(job.get("failureReason").asText()).contains("could not be read");
     }
 
+    // ---- seguridad: la API real, con sus jars, exige sesion y respeta los roles ----
+
+    @Test
+    void withoutLoggingInNothingCanBeReadOrDone() throws Exception {
+        assertThat(sendAs(null, "GET", "/api/stops?date=" + SAMPLE_DAY, null).statusCode()).isEqualTo(401);
+        assertThat(sendAs(null, "POST", "/api/optimizations", "{\"deliveryDate\": \"" + SAMPLE_DAY + "\"}")
+                .statusCode()).isEqualTo(401);
+        assertThat(sendAs(null, "GET", "/actuator/metrics", null).statusCode()).isEqualTo(401);
+        assertThat(sendAs(null, "GET", "/actuator/health", null).statusCode()).isEqualTo(200);
+        assertThat(sendAs("token.falso.aqui", "GET", "/api/warehouses", null).statusCode()).isEqualTo(401);
+        // Y entrar con una contrasena equivocada no da un token.
+        assertThat(sendAs(null, "POST", "/api/auth/login",
+                "{\"username\": \"%s\", \"password\": \"mala\"}".formatted(ADMIN_USER)).statusCode())
+                .isEqualTo(401);
+    }
+
+    @Test
+    void aDriverSeesTheRealRouteOfTheirVanAndCannotManageAnything() throws Exception {
+        addStop("2026-12-23", "Uno", 40.21, -3.65, 2, null);
+        addStop("2026-12-23", "Dos", 40.22, -3.66, 3, null);
+        addStop("2026-12-23", "Tres", 40.23, -3.67, 1, null);
+        JsonNode job = awaitFinished(request("2026-12-23"));
+        assertThat(job.get("status").asText()).isEqualTo("COMPLETED");
+        JsonNode route = job.get("routes").get(0);
+        String usedVan = route.get("vehicleId").asText();
+        Set<String> usedVans = new HashSet<>();
+        job.get("routes").forEach(r -> usedVans.add(r.get("vehicleId").asText()));
+        String unusedVan = null;
+        String warehouse = job.get("warehouseId").asText();
+        for (JsonNode vehicle : get("/api/warehouses/" + warehouse + "/vehicles")) {
+            if (!usedVans.contains(vehicle.get("id").asText())) {
+                unusedVan = vehicle.get("id").asText();
+            }
+        }
+        assertThat(unusedVan).as("con 3 paradas no salen las 4 furgonetas").isNotNull();
+
+        // El coordinador da de alta a dos repartidores (uno con furgoneta que sale y otro con una que no).
+        post("/api/users", "{\"username\": \"rosa\", \"password\": \"clave-rosa-123\", \"role\": \"REPARTIDOR\", "
+                + "\"vehicleId\": \"" + usedVan + "\"}", 201);
+        post("/api/users", "{\"username\": \"pepe\", \"password\": \"clave-pepe-123\", \"role\": \"REPARTIDOR\", "
+                + "\"vehicleId\": \"" + unusedVan + "\"}", 201);
+        String rosa = login("rosa", "clave-rosa-123");
+        String pepe = login("pepe", "clave-pepe-123");
+
+        // Rosa ve exactamente las paradas que el optimizador asigno a su furgoneta, en el mismo orden.
+        HttpResponse<String> mine = sendAs(rosa, "GET", "/api/me/route?date=2026-12-23", null);
+        assertThat(mine.statusCode()).as(mine.body()).isEqualTo(200);
+        JsonNode mineJson = JSON.readTree(mine.body());
+        List<String> planned = new ArrayList<>();
+        route.get("stops").forEach(stop -> planned.add(stop.get("stopId").asText()));
+        List<String> seen = new ArrayList<>();
+        mineJson.get("stops").forEach(stop -> seen.add(stop.get("id").asText()));
+        assertThat(seen).containsExactlyElementsOf(planned);
+        assertThat(mineJson.get("vehicle").get("id").asText()).isEqualTo(usedVan);
+        assertThat(mineJson.get("outdated").asBoolean()).isFalse();
+
+        // Pepe no tiene ninguna parada en ese plan.
+        assertThat(sendAs(pepe, "GET", "/api/me/route?date=2026-12-23", null).statusCode()).isEqualTo(404);
+
+        // Un repartidor no puede gestionar nada.
+        assertThat(sendAs(rosa, "GET", "/api/stops?date=2026-12-23", null).statusCode()).isEqualTo(403);
+        assertThat(sendAs(rosa, "POST", "/api/optimizations", "{\"deliveryDate\": \"2026-12-23\"}").statusCode())
+                .isEqualTo(403);
+        assertThat(sendAs(rosa, "GET", "/api/users", null).statusCode()).isEqualTo(403);
+        assertThat(sendAs(rosa, "GET", "/actuator/metrics", null).statusCode()).isEqualTo(403);
+    }
+
     // ---- ayudas ----
 
     private static String request(String day) throws Exception {
@@ -297,11 +375,40 @@ class RutaFlexEndToEndIT {
     }
 
     private static HttpResponse<String> send(String method, String path, String body) throws Exception {
+        return sendAs(coordinatorToken, method, path, body);
+    }
+
+    /** {@code token} nulo: sin sesion. */
+    private static HttpResponse<String> sendAs(String token, String method, String path, String body)
+            throws Exception {
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(api + path))
                 .header("Content-Type", "application/json").timeout(Duration.ofSeconds(30));
+        if (token != null) {
+            request = request.header("Authorization", "Bearer " + token);
+        }
         request = body == null ? request.method(method, HttpRequest.BodyPublishers.noBody())
                 : request.method(method, HttpRequest.BodyPublishers.ofString(body));
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String awaitLogin(String username, String password) throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (System.nanoTime() < deadline) {
+            HttpResponse<String> response = sendAs(null, "POST", "/api/auth/login",
+                    "{\"username\": \"%s\", \"password\": \"%s\"}".formatted(username, password));
+            if (response.statusCode() == 200) {
+                return JSON.readTree(response.body()).get("accessToken").asText();
+            }
+            Thread.sleep(300);
+        }
+        throw new AssertionError("The bootstrap coordinator could not log in: " + tail("route-api"));
+    }
+
+    private static String login(String username, String password) throws Exception {
+        HttpResponse<String> response = sendAs(null, "POST", "/api/auth/login",
+                "{\"username\": \"%s\", \"password\": \"%s\"}".formatted(username, password));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        return JSON.readTree(response.body()).get("accessToken").asText();
     }
 
     /** Inserta un trabajo directamente en la base de datos y devuelve su id. */

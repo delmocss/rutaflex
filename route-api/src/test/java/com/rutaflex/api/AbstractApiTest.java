@@ -1,13 +1,21 @@
 package com.rutaflex.api;
 
+import com.jayway.jsonpath.JsonPath;
+import com.rutaflex.api.auth.LoginThrottle;
+import com.rutaflex.api.auth.Role;
+import com.rutaflex.api.auth.UserService;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -19,6 +27,9 @@ import org.testcontainers.utility.DockerImageName;
  */
 @SpringBootTest
 @AutoConfigureMockMvc
+// Por defecto las peticiones llevan un coordinador (la seguridad se prueba aparte, con tokens reales y
+// @WithAnonymousUser): asi los tests de datos y trabajos no tienen que repetir el login en cada llamada.
+@WithMockUser(roles = "COORDINADOR")
 public abstract class AbstractApiTest {
 
     static final PostgreSQLContainer<?> POSTGIS = new PostgreSQLContainer<>(
@@ -45,8 +56,29 @@ public abstract class AbstractApiTest {
     @Autowired
     protected JdbcTemplate jdbc;
 
+    @Autowired
+    protected UserService userService;
+
+    @Autowired
+    protected LoginThrottle loginThrottle;
+
+    /** Crea un usuario y devuelve su token, obtenido por el endpoint de login real. */
+    protected String tokenFor(String username, Role role, UUID vehicleId) throws Exception {
+        userService.create(username, "password-123", role, vehicleId);
+        return login(username, "password-123");
+    }
+
+    protected String login(String username, String password) throws Exception {
+        String body = mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\": \"%s\", \"password\": \"%s\"}".formatted(username, password)))
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.accessToken");
+    }
+
     @BeforeEach
     void cleanDatabase() {
-        jdbc.execute("TRUNCATE optimization_job, delivery_stop, vehicle, warehouse CASCADE");
+        // El limitador de intentos vive en memoria: lo que fallo un test no debe bloquear a los siguientes.
+        loginThrottle.clear();
+        jdbc.execute("TRUNCATE app_user, optimization_job, delivery_stop, vehicle, warehouse CASCADE");
     }
 }
