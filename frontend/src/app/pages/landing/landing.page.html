@@ -8,8 +8,12 @@
         capacidad, las franjas horarias y la jornada, para recorrer los menos kilómetros posibles.
       </p>
       <div class="actions">
-        <a routerLink="/planificacion" class="btn btn-primary btn-lg">Abrir la aplicación</a>
-        <a routerLink="/resultados" class="btn btn-lg">Ver resultados</a>
+        <a [routerLink]="start()" class="btn btn-primary btn-lg">
+          {{ auth.authenticated() ? 'Abrir la aplicación' : 'Entrar' }}
+        </a>
+        @if (auth.isCoordinator()) {
+          <a routerLink="/resultados" class="btn btn-lg">Ver resultados</a>
+        }
       </div>
       <p class="demo-note">Incluye un conjunto de ejemplo: 80 paradas en Madrid sur.</p>
     </div>
@@ -141,6 +145,6 @@
 
   <footer>
     <span>RutaFlex · proyecto de portfolio</span>
-    <a routerLink="/planificacion">Abrir la aplicación</a>
+    <a [routerLink]="start()">{{ auth.authenticated() ? 'Abrir la aplicación' : 'Entrar' }}</a>
   </footer>
 </main>

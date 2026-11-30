@@ -1,15 +1,16 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { StopsTabComponent } from './stops-tab.component';
+import { UsersTabComponent } from './users-tab.component';
 import { VehiclesTabComponent } from './vehicles-tab.component';
 import { WarehouseTabComponent } from './warehouse-tab.component';
 
-type Tab = 'warehouse' | 'vehicles' | 'stops';
+type Tab = 'warehouse' | 'vehicles' | 'stops' | 'users';
 
 /** Gestión de los datos de partida: almacén, flota y paradas de cada día. */
 @Component({
   selector: 'app-data-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [WarehouseTabComponent, VehiclesTabComponent, StopsTabComponent],
+  imports: [WarehouseTabComponent, VehiclesTabComponent, StopsTabComponent, UsersTabComponent],
   template: `
     <main>
       <header>
@@ -47,6 +48,9 @@ type Tab = 'warehouse' | 'vehicles' | 'stops';
           }
           @case ('stops') {
             <app-stops-tab />
+          }
+          @case ('users') {
+            <app-users-tab />
           }
         }
       </section>
@@ -107,6 +111,7 @@ export class DataPage {
     { id: 'stops', label: 'Paradas' },
     { id: 'vehicles', label: 'Furgonetas' },
     { id: 'warehouse', label: 'Almacén' },
+    { id: 'users', label: 'Usuarios' },
   ];
 
   protected select(id: Tab, focus = false): void {

@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AuthStore, homeFor } from '../../core/auth.store';
 
 /** Portada: qué es RutaFlex, cómo funciona y con qué está hecho. Contenido estático. */
 @Component({
@@ -10,6 +11,12 @@ import { RouterLink } from '@angular/router';
   styleUrl: './landing.page.css',
 })
 export class LandingPage {
+  protected readonly auth = inject(AuthStore);
+  /** Adónde lleva el botón principal: a la pantalla del rol si ya ha entrado, o a la entrada. */
+  protected readonly start = computed(() => {
+    const user = this.auth.user();
+    return user ? homeFor(user.role) : '/login';
+  });
   protected readonly repository = 'https://github.com/delmocss/rutaflex';
 
   protected readonly steps = [

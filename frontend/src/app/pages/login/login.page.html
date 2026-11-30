@@ -1,0 +1,69 @@
+<main>
+  <section class="card panel" aria-labelledby="login-title">
+    <header>
+      <p class="eyebrow">RutaFlex</p>
+      <h1 id="login-title">Entrar</h1>
+      <p class="hint">El coordinador planifica y lanza las rutas; el repartidor ve la suya.</p>
+    </header>
+
+    @if (expired()) {
+      <div class="alert" role="status">Tu sesión ha caducado. Vuelve a entrar.</div>
+    }
+
+    <form (ngSubmit)="submit()" #f="ngForm">
+      <label class="field">
+        Usuario
+        <input
+          type="text"
+          name="username"
+          [(ngModel)]="form.username"
+          required
+          autocomplete="username"
+          autocapitalize="none"
+          spellcheck="false"
+        />
+      </label>
+      <label class="field">
+        Contraseña
+        <input
+          type="password"
+          name="password"
+          [(ngModel)]="form.password"
+          required
+          autocomplete="current-password"
+        />
+      </label>
+
+      @if (error()) {
+        <div class="alert" role="alert">{{ error() }}</div>
+      }
+
+      <button type="submit" class="btn btn-primary btn-lg" [disabled]="busy() || f.invalid">
+        @if (busy()) {
+          <span class="spinner"></span> Entrando…
+        } @else {
+          Entrar
+        }
+      </button>
+    </form>
+
+    @if (demo()) {
+      <div class="demo">
+        <p class="hint">
+          Esto es una demostración: puedes entrar sin escribir nada con una cuenta de ejemplo
+          (contraseña pública).
+        </p>
+        <div class="demo-buttons">
+          <button type="button" class="btn" [disabled]="busy()" (click)="enterAs('coordinator')">
+            Entrar como coordinador
+          </button>
+          <button type="button" class="btn" [disabled]="busy()" (click)="enterAs('driver')">
+            Entrar como repartidor
+          </button>
+        </div>
+      </div>
+    }
+
+    <p class="back"><a routerLink="/">← Volver al inicio</a></p>
+  </section>
+</main>

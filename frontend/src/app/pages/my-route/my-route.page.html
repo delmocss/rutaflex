@@ -1,0 +1,130 @@
+<main>
+  @switch (view()) {
+    @case ('loading') {
+      <div class="state" role="status"><span class="spinner"></span> Cargando tu ruta…</div>
+    }
+    @case ('empty') {
+      <div class="state card">
+        <h1>Todavía no tienes ruta</h1>
+        <p>{{ message() }}</p>
+        <button type="button" class="btn" (click)="load()">Comprobar de nuevo</button>
+      </div>
+    }
+    @case ('unassigned') {
+      <div class="state card">
+        <h1>Sin furgoneta asignada</h1>
+        <p>{{ message() }}</p>
+      </div>
+    }
+    @case ('error') {
+      <div class="state card">
+        <div class="alert" role="alert">{{ message() }}</div>
+        <button type="button" class="btn" (click)="load()">Reintentar</button>
+      </div>
+    }
+    @case ('ready') {
+      @if (route(); as plan) {
+        <header class="summary">
+          <div>
+            <p class="eyebrow">Mi ruta</p>
+            <h1>{{ day(plan.deliveryDate) }}</h1>
+            <p class="meta">
+              {{ plan.vehicle.name }} · jornada {{ time(plan.vehicle.shiftStart) }}–{{
+                time(plan.vehicle.shiftEnd)
+              }}
+            </p>
+          </div>
+          <dl class="numbers">
+            <div>
+              <dt>Paradas</dt>
+              <dd>{{ plan.stops.length }}</dd>
+            </div>
+            <div>
+              <dt>Bultos</dt>
+              <dd>{{ plan.parcels }}</dd>
+            </div>
+            <div>
+              <dt>Distancia</dt>
+              <dd>{{ km(plan.distanceKm) }}</dd>
+            </div>
+          </dl>
+        </header>
+
+        @if (plan.outdated) {
+          <p class="warn" role="status">
+            Se han cambiado paradas después de calcular esta ruta. Consúltalo con el coordinador
+            antes de salir.
+          </p>
+        }
+
+        <section class="progress" aria-label="Avance">
+          <div class="bar">
+            <span
+              [style.width.%]="plan.stops.length ? (100 * delivered()) / plan.stops.length : 0"
+            ></span>
+          </div>
+          <p>
+            <strong>{{ delivered() }}</strong> de {{ plan.stops.length }} entregadas
+            @if (delivered() === plan.stops.length && plan.stops.length > 0) {
+              · ¡Ruta completada!
+            }
+          </p>
+        </section>
+
+        <div class="layout">
+          <div class="map-box">
+            <app-route-map
+              [warehouse]="depot()"
+              [stops]="[]"
+              [routes]="mapRoutes()"
+              [selectedStopId]="selectedStopId()"
+              (stopSelected)="select($event)"
+            />
+          </div>
+
+          <ol class="stops" aria-label="Paradas en orden">
+            @for (stop of plan.stops; track stop.id) {
+              <li
+                [class.done]="done().has(stop.id)"
+                [class.next]="nextStopId() === stop.id"
+                [class.selected]="selectedStopId() === stop.id"
+              >
+                <button type="button" class="info" (click)="select(stop.id)">
+                  <span class="num">{{ stop.sequence }}</span>
+                  <span class="body">
+                    <strong>{{ stop.address }}</strong>
+                    <span class="chips">
+                      <span class="chip">{{ time(stop.estimatedArrival) }}</span>
+                      <span class="chip">
+                        {{ stop.parcels }} {{ stop.parcels === 1 ? 'bulto' : 'bultos' }}
+                      </span>
+                      @if (window(stop); as slot) {
+                        <span class="chip warn" title="Franja horaria">{{ slot }}</span>
+                      }
+                      @if (nextStopId() === stop.id) {
+                        <span class="chip ok">Siguiente</span>
+                      }
+                    </span>
+                  </span>
+                </button>
+                <label class="check">
+                  <input
+                    type="checkbox"
+                    [checked]="done().has(stop.id)"
+                    (change)="toggle(stop.id)"
+                    [attr.aria-label]="'Entregada: ' + stop.address"
+                  />
+                  <span>Entregada</span>
+                </label>
+              </li>
+            }
+          </ol>
+        </div>
+
+        <p class="footnote">
+          Las horas son estimadas. Lo que marques como entregado se guarda solo en este dispositivo.
+        </p>
+      }
+    }
+  }
+</main>

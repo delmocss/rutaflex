@@ -1,4 +1,13 @@
-import { GeoPoint, JobStatus, OptimizationJob, Stop, StopDay, Vehicle, Warehouse } from './models';
+import {
+  DriverRoute,
+  GeoPoint,
+  JobStatus,
+  OptimizationJob,
+  Stop,
+  StopDay,
+  Vehicle,
+  Warehouse,
+} from './models';
 
 /** "09:00:00" -> "09:00". */
 export function formatTime(value: string | null | undefined): string {
@@ -208,4 +217,26 @@ export function formatDateTime(iso: string | null | undefined): string {
 export function todayLocal(now: Date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/** La ruta de un repartidor, con el formato que dibuja el mapa. */
+export function driverToMapRoute(route: DriverRoute): MapRoute {
+  return {
+    id: route.vehicle.id,
+    name: route.vehicle.name,
+    color: routeColor(0),
+    km: route.distanceKm,
+    parcels: route.parcels,
+    capacity: route.vehicle.capacityParcels,
+    depot: route.depot.location,
+    stops: route.stops.map((stop) => ({
+      id: stop.id,
+      sequence: stop.sequence,
+      address: stop.address,
+      location: stop.location,
+      arrival: formatTime(stop.estimatedArrival),
+      parcels: stop.parcels,
+      window: windowLabel(stop),
+    })),
+  };
 }

@@ -27,7 +27,7 @@ class UploadLimitTest extends AbstractApiTest {
     TestRestTemplate http;
 
     @Test
-    void anUploadOverOneMegabyteIs413() {
+    void anUploadOverOneMegabyteIs413() throws Exception {
         byte[] big = ("address,lat,lon,parcels\n" + "Calle,40.2,-3.7,1\n".repeat(80_000)).getBytes(StandardCharsets.UTF_8);
         assertThat(big.length).isGreaterThan(1024 * 1024);
 
@@ -40,6 +40,8 @@ class UploadLimitTest extends AbstractApiTest {
         });
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        // Servidor real: va con un token real, como un cliente de verdad.
+        headers.setBearerAuth(tokenFor("uploader", com.rutaflex.api.auth.Role.COORDINADOR, null));
 
         var response = http.postForEntity("/api/stops/import?date=2026-12-14", new HttpEntity<>(body, headers), String.class);
 

@@ -137,6 +137,14 @@ export class JobsStore {
     }
   }
 
+  /** Olvida todo (al cerrar sesión). */
+  reset(): void {
+    this.stop();
+    this.jobs.set([]);
+    this.error.set(null);
+    this.requesting.set(false);
+  }
+
   /** Deja de mirar el trabajo actual (por ejemplo, al salir de la pantalla). */
   stop(): void {
     this.order++;

@@ -87,7 +87,29 @@ nav a.active {
   background: var(--danger);
 }
 
+.account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.who {
+  display: grid;
+  line-height: 1.15;
+  text-align: right;
+  font-size: 13px;
+}
+
+.who .role {
+  color: var(--muted);
+  font-size: 11px;
+}
+
 @media (max-width: 640px) {
+  .who .role {
+    display: none;
+  }
+
   .nav {
     gap: 8px;
     padding: 0 10px;
