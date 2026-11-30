@@ -30,11 +30,9 @@ jobs:
         run: |
           # Lo que dice Maven: errores, caidas de la JVM de pruebas, descargas fallidas, falta de memoria...
           if [ -f mvn.log ]; then
-            message=$(grep -a -E "ERROR|FAIL|Could not|OutOfMemory|forked VM|Killed|timed out|Timeout" mvn.log | grep -v sasl | cut -c1-250 | head -25 | tr '
-' ' ' | sed 's/%/%25/g' | head -c 4000)
+            message=$(grep -a -E "<<< (FAILURE|ERROR)!|^\[ERROR\] +[A-Za-z]+[A-Za-z0-9$.]*(Test|IT)[.:]|^\[ERROR\] Tests run:|OutOfMemory|forked VM|Killed|Could not transfer" mvn.log | cut -c1-260 | head -30 | tr '\n' ' ' | sed 's/%/%25/g' | head -c 4000)
             echo "::error title=Maven (lineas con errores)::$message"
-            message=$(tail -n 25 mvn.log | cut -c1-250 | tr '
-' ' ' | sed 's/%/%25/g' | head -c 4000)
+            message=$(tail -n 25 mvn.log | cut -c1-250 | tr '\n' ' ' | sed 's/%/%25/g' | head -c 4000)
             echo "::warning title=Maven (ultimas lineas)::$message"
           fi
           for report in $(grep -l -E "FAILURE|ERROR" */target/surefire-reports/*.txt */target/failsafe-reports/*.txt 2>/dev/null); do
