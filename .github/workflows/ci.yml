@@ -20,6 +20,33 @@ jobs:
       # Los tests de integracion usan Testcontainers (PostGIS real); los runners de GitHub ya traen Docker.
       - run: mvn -B verify
 
+      # Si algo falla, el motivo queda a la vista sin tener que descargar los logs: cada test fallido y las
+      # ultimas lineas de los servicios del test de extremo a extremo salen como anotaciones del check, y los
+      # informes completos se suben como artefacto.
+      - name: Resumen de lo que ha fallado
+        if: failure()
+        run: |
+          for report in $(grep -l -E "FAILURE|ERROR" */target/surefire-reports/*.txt */target/failsafe-reports/*.txt 2>/dev/null); do
+            message=$(head -c 1800 "$report" | tr '\n' ' ' | sed 's/%/%25/g')
+            echo "::error title=$(basename "$report")::$message"
+          done
+          for log in e2e-tests/target/e2e-logs/*.log; do
+            [ -f "$log" ] || continue
+            message=$(tail -n 30 "$log" | cut -c1-300 | tr '\n' ' ' | sed 's/%/%25/g' | head -c 3000)
+            echo "::warning title=$(basename "$log") (ultimas lineas)::$message"
+          done
+      - name: Informes de tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: informes-de-tests
+          path: |
+            */target/surefire-reports/
+            */target/failsafe-reports/
+            e2e-tests/target/e2e-logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
   frontend:
     name: Frontend (formato, build y tests)
     runs-on: ubuntu-latest
