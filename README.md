@@ -4,7 +4,7 @@
 
 Optimización de rutas de reparto para una pequeña empresa de paquetería: recibe las paradas del día y la flota disponible y devuelve **una ruta por furgoneta** que respeta capacidad y franjas horarias.
 
-> Estado: **en construcción** (MVP previsto para el 31 de enero). Hoy hay esqueleto, API de datos (almacenes, furgonetas, paradas), importación CSV y una UI para verlo todo en un mapa; el optimizador y Kafka llegan en las siguientes fases. Esta tabla se actualiza con cada fase.
+> Estado: **MVP completo** (fases 1-4, 6 y 7), con tests de extremo a extremo y CI en verde. No hay demo en línea (se pensó una VM gratuita y se descartó para no asumir ningún coste): se arranca en local con tres comandos, ver [Demo en local](#demo-en-local-con-un-solo-compose), y `deploy/` deja lista la instalación en cualquier VM con Docker.
 
 | Fase | Contenido | Estado |
 |---|---|---|
@@ -16,7 +16,8 @@ Optimización de rutas de reparto para una pequeña empresa de paquetería: reci
 | 5 | Opcionales de Kafka: outbox y dead letter con reintentos por topic | ⏳ |
 | 6 | Medición honesta y reproducible de los km ahorrados, y métricas Micrometer | ✅ |
 | 7 | Login con JWT y dos roles (COORDINADOR / REPARTIDOR) en el backend y en la UI, con la vista «Mi ruta» del repartidor | ✅ |
-| 8-9 | Despliegue, documentación y vídeo | ⏳ |
+| 8 | Despliegue: imágenes Docker, Compose de producción con HTTPS automático (Caddy) y guía para una VM. Probado en local; sin instancia pública | ✅ |
+| 9 | Documentación y presentación | ✅ |
 
 ## Interfaz
 
@@ -48,6 +49,18 @@ cd frontend && npm install && npm start                                         
 ```
 
 Con `RUTAFLEX_DEMO_USERS=true` existen estas cuentas, **de contraseña pública** (`rutaflex-demo`): `coordinador` y `repartidor1`…`repartidor4` (uno por furgoneta). Es solo para enseñar el proyecto: no se debe activar donde haya datos reales.
+
+## Demo en local con un solo Compose
+
+Levanta todo (PostGIS, Kafka, API, optimizador y la web con Caddy) sin instalar Java ni Node, solo con Docker:
+
+```bash
+cp deploy/.env.example deploy/.env      # y en deploy/.env: SITE_ADDRESS=:80, POSTGRES_PASSWORD=..., RUTAFLEX_JWT_SECRET=<32+ caracteres>
+docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+# http://localhost  ->  entra como `coordinador` / `rutaflex-demo` y pulsa «Optimizar»
+```
+
+La primera construcción tarda unos minutos. Toda la pila ocupa unos 1,2 GB de RAM. Para una VM con dominio o IP pública, [`deploy/README.md`](deploy/README.md) explica la instalación con HTTPS.
 
 ## Arquitectura
 
