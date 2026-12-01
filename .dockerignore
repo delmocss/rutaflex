@@ -1,0 +1,9 @@
+**/target
+**/node_modules
+frontend/dist
+frontend/.angular
+.git
+.github
+docs
+data
+*.log

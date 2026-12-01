@@ -1,0 +1,115 @@
+# Produccion en una sola VM. Uso (desde la raiz del repositorio):
+#   cp deploy/.env.example deploy/.env   # y rellenar
+#   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --build
+# Solo Caddy publica puertos (80/443); Postgres, Kafka y los servicios quedan en la red interna.
+services:
+  postgis:
+    image: postgis/postgis:16-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: rutaflex
+      POSTGRES_USER: rutaflex
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?define POSTGRES_PASSWORD en deploy/.env}
+    volumes:
+      - postgis-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rutaflex -d rutaflex"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.9.1
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: INTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:19092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  kafka-init:
+    image: apache/kafka:3.9.1
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for topic in optimization.requested optimization.started optimization.completed optimization.failed; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --create --if-not-exists \
+            --topic $$topic --partitions 1 --replication-factor 1
+        done
+
+  route-api:
+    build:
+      context: ..
+      dockerfile: route-api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgis:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    mem_limit: 768m
+    environment:
+      DB_URL: jdbc:postgresql://postgis:5432/rutaflex
+      DB_USER: rutaflex
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      # Obligatoria en produccion: sin ella los tokens se firmarian con una clave aleatoria por arranque.
+      RUTAFLEX_JWT_SECRET: ${RUTAFLEX_JWT_SECRET:?define RUTAFLEX_JWT_SECRET en deploy/.env (>= 32 caracteres)}
+      # Detras de Caddy: usar la IP real del cliente para el limite de intentos de login.
+      RUTAFLEX_FORWARD_HEADERS: native
+      RUTAFLEX_DEMO_USERS: ${RUTAFLEX_DEMO_USERS:-false}
+      RUTAFLEX_SAMPLEDATA_ENABLED: ${RUTAFLEX_SAMPLE_DATA:-false}
+      RUTAFLEX_BOOTSTRAP_USERNAME: ${RUTAFLEX_BOOTSTRAP_USERNAME:-}
+      RUTAFLEX_BOOTSTRAP_PASSWORD: ${RUTAFLEX_BOOTSTRAP_PASSWORD:-}
+
+  optimizer-service:
+    build:
+      context: ..
+      dockerfile: optimizer-service/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    mem_limit: 1g
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      - route-api
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?define SITE_ADDRESS en deploy/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy-data:/data
+
+volumes:
+  postgis-data:
+  kafka-data:
+  caddy-data:

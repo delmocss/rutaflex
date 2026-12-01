@@ -1,0 +1,22 @@
+# SITE_ADDRESS: el nombre publico (p. ej. 203-0-113-7.sslip.io). Con un nombre, Caddy pide solo el
+# certificado HTTPS a Let's Encrypt. Para probar en local: SITE_ADDRESS=:80
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# La API y el frontend comparten origen: sin CORS. Solo se expone /api (no /actuator).
+	handle /api/* {
+		reverse_proxy route-api:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} {path}/index.html /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options DENY
+	}
+}
