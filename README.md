@@ -60,7 +60,7 @@ docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --
 # http://localhost  ->  entra como `coordinador` / `rutaflex-demo` y pulsa «Optimizar»
 ```
 
-La primera construcción tarda unos minutos. Toda la pila ocupa unos 1,2 GB de RAM. Para una VM con dominio o IP pública, [`deploy/README.md`](deploy/README.md) explica la instalación con HTTPS.
+Con los datos de ejemplo, la demo arranca ya con una primera optimización calculada (tarda unos 35 s), así que el repartidor ve su ruta desde el principio. `docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env down -v` borra todo lo que hayas cambiado y vuelve al estado inicial. La primera construcción tarda unos minutos. Toda la pila ocupa unos 1,2 GB de RAM. Para una VM con dominio o IP pública, [`deploy/README.md`](deploy/README.md) explica la instalación con HTTPS.
 
 ## Arquitectura
 
