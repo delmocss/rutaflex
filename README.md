@@ -21,6 +21,10 @@ Optimización de rutas de reparto para una pequeña empresa de paquetería: reci
 
 ## Interfaz
 
+![Demo: entrar, optimizar un día, ver los resultados y la ruta del repartidor](docs/images/demo.gif)
+
+_Grabación de la demo local: entrar como coordinador, optimizar el día, revisar los resultados y, como repartidor, ver «Mi ruta»._
+
 Angular 21 + Leaflet (`frontend/`), con cuatro vistas y una paleta cálida y apagada:
 
 | Vista | Qué hace |
