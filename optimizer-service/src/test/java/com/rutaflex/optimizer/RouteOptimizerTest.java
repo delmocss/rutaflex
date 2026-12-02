@@ -272,7 +272,9 @@ class RouteOptimizerTest {
         double clock = van.shiftStart().toSecondOfDay();
         double lat = SampleDataset.DEPOT.lat();
         double lon = SampleDataset.DEPOT.lon();
+        int legs = 0;
         for (RouteStop stop : route.stops()) {
+            legs++;
             Stop data = stops.get(stop.stopId());
             clock += haversine(lat, lon, data.location().lat(), data.location().lon()) * 1.3 / (30.0 / 3.6);
             if (data.windowStart() != null) {
@@ -281,13 +283,22 @@ class RouteOptimizerTest {
                 clock = Math.max(clock, data.windowStart().toSecondOfDay());
             }
             assertThat((double) stop.estimatedArrival().toSecondOfDay()).as("reported time of " + data.address())
-                    .isBetween(clock - 3, clock + 3);
+                    .isBetween(clock - tolerance(legs), clock + tolerance(legs));
             clock += 120 + 30 * data.parcels();
             lat = data.location().lat();
             lon = data.location().lon();
         }
         clock += haversine(lat, lon, SampleDataset.DEPOT.lat(), SampleDataset.DEPOT.lon()) * 1.3 / (30.0 / 3.6);
         return (int) Math.ceil(clock);
+    }
+
+    /**
+     * El solver redondea cada tramo a metros y segundos enteros (hasta ~0,6 s de error por tramo), asi que la hora
+     * de una parada acumula ese redondeo: la tolerancia crece con los tramos recorridos. Un error de verdad (otra
+     * velocidad, otro rodeo) se desvia decenas de segundos por tramo y sigue saltando.
+     */
+    private static double tolerance(int legs) {
+        return 3 + 0.6 * legs;
     }
 
     private static double haversine(double lat1, double lon1, double lat2, double lon2) {
