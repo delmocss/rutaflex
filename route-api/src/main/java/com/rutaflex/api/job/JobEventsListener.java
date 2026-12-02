@@ -6,19 +6,16 @@ import com.rutaflex.events.OptimizationCompleted;
 import com.rutaflex.events.OptimizationFailed;
 import com.rutaflex.events.OptimizationStarted;
 import com.rutaflex.events.Topics;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Recibe el avance del optimizador. Un mensaje ilegible no se reintenta (nunca se volverá legible): se registra
- * y se descarta. Un fallo transitorio al guardar (base de datos caída) sí sube como excepción y Kafka reintenta.
+ * Recibe el avance del optimizador. Un mensaje ilegible no se reintenta (nunca se volverá legible): va directo al
+ * dead letter ({@code <topic>.DLT}, ver {@link KafkaConfig}). Un fallo transitorio al guardar (base de datos
+ * caída) sí sube como excepción y Kafka reintenta; si sigue fallando, también acaba en el dead letter.
  */
 @Component
 class JobEventsListener {
-
-    private static final Logger log = LoggerFactory.getLogger(JobEventsListener.class);
 
     private final OptimizationJobService jobs;
     private final ObjectMapper json;
@@ -30,34 +27,39 @@ class JobEventsListener {
 
     @KafkaListener(topics = Topics.OPTIMIZATION_STARTED)
     void onStarted(String payload) {
-        OptimizationStarted event = parse(payload, OptimizationStarted.class);
-        if (event != null) {
-            jobs.onStarted(event.jobId());
-        }
+        jobs.onStarted(requireId(parse(payload, OptimizationStarted.class).jobId()));
     }
 
     @KafkaListener(topics = Topics.OPTIMIZATION_COMPLETED)
     void onCompleted(String payload) {
         OptimizationCompleted event = parse(payload, OptimizationCompleted.class);
-        if (event != null) {
-            jobs.onCompleted(event);
-        }
+        requireId(event.jobId());
+        jobs.onCompleted(event);
     }
 
     @KafkaListener(topics = Topics.OPTIMIZATION_FAILED)
     void onFailed(String payload) {
         OptimizationFailed event = parse(payload, OptimizationFailed.class);
-        if (event != null) {
-            jobs.onFailed(event.jobId(), event.reason());
+        jobs.onFailed(requireId(event.jobId()), event.reason());
+    }
+
+    private static java.util.UUID requireId(java.util.UUID jobId) {
+        if (jobId == null) {
+            throw new UnreadableMessageException("Message without a job id", null);
         }
+        return jobId;
     }
 
     private <T> T parse(String payload, Class<T> type) {
+        T event;
         try {
-            return json.readValue(payload, type);
+            event = json.readValue(payload, type);
         } catch (JsonProcessingException | IllegalArgumentException e) {
-            log.error("Discarding an unreadable {} message: {}", type.getSimpleName(), e.getMessage());
-            return null;
+            throw new UnreadableMessageException("Unreadable " + type.getSimpleName() + " message: " + e.getMessage(), e);
         }
+        if (event == null) {
+            throw new UnreadableMessageException("Empty " + type.getSimpleName() + " message", null);
+        }
+        return event;
     }
 }

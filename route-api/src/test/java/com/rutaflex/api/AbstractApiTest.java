@@ -94,6 +94,44 @@ public abstract class AbstractApiTest {
     }
 
     private void truncate() {
-        jdbc.execute("TRUNCATE app_user, optimization_job, delivery_stop, vehicle, warehouse CASCADE");
+        jdbc.execute("TRUNCATE app_user, outbox_event, optimization_job, delivery_stop, vehicle, warehouse CASCADE");
+    }
+
+    /** Lee del topic (desde el principio) hasta tener {@code expected} mensajes; falla si no llegan en 30 s. */
+    protected static java.util.List<org.apache.kafka.clients.consumer.ConsumerRecord<String, String>> readDeadLetters(
+            String topic, int expected) {
+        return readUntil(topic, found -> found.size() >= expected, "Expected " + expected + " messages in " + topic);
+    }
+
+    /** El mensaje con esa clave en el topic (desde el principio); falla si no aparece en 30 s. */
+    protected static org.apache.kafka.clients.consumer.ConsumerRecord<String, String> awaitMessageWithKey(
+            String topic, String key) {
+        return readUntil(topic, found -> found.stream().anyMatch(r -> key.equals(r.key())),
+                "Expected a message with key " + key + " in " + topic).stream()
+                .filter(r -> key.equals(r.key())).findFirst().orElseThrow();
+    }
+
+    private static java.util.List<org.apache.kafka.clients.consumer.ConsumerRecord<String, String>> readUntil(
+            String topic, java.util.function.Predicate<
+                    java.util.List<org.apache.kafka.clients.consumer.ConsumerRecord<String, String>>> done,
+            String failure) {
+        var props = new java.util.Properties();
+        props.put("bootstrap.servers", KAFKA.getBootstrapServers());
+        props.put("group.id", "test-" + java.util.UUID.randomUUID());
+        props.put("auto.offset.reset", "earliest");
+        props.put("key.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
+        props.put("value.deserializer", "org.apache.kafka.common.serialization.StringDeserializer");
+        var found = new java.util.ArrayList<org.apache.kafka.clients.consumer.ConsumerRecord<String, String>>();
+        try (var consumer = new org.apache.kafka.clients.consumer.KafkaConsumer<String, String>(props)) {
+            consumer.subscribe(java.util.List.of(topic));
+            long deadline = System.currentTimeMillis() + 30_000;
+            while (!done.test(found) && System.currentTimeMillis() < deadline) {
+                consumer.poll(java.time.Duration.ofMillis(500)).forEach(found::add);
+            }
+        }
+        if (!done.test(found)) {
+            throw new AssertionError(failure + " but found " + found.size() + " messages");
+        }
+        return found;
     }
 }

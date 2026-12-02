@@ -13,7 +13,7 @@ Optimización de rutas de reparto para una pequeña empresa de paquetería: reci
 | 2b | UI (Angular + Leaflet): portada, planificación con rutas sobre el mapa, historial de resultados y gestión de datos (sin login todavía) | ✅ |
 | 3 | Optimizador con Timefold (resuelve solo, sin Kafka): restricciones y comparación con la línea base | ✅ |
 | 4 | Kafka: trabajo asíncrono con estado (202 + id), consumidores idempotentes, test de extremo a extremo | ✅ |
-| 5 | Opcionales de Kafka: outbox y dead letter con reintentos por topic | ⏳ |
+| 5 | Opcionales de Kafka: patrón outbox en la API y dead letter (`<topic>.DLT`) con reintentos en ambos servicios | ✅ |
 | 6 | Medición honesta y reproducible de los km ahorrados, y métricas Micrometer | ✅ |
 | 7 | Login con JWT y dos roles (COORDINADOR / REPARTIDOR) en el backend y en la UI, con la vista «Mi ruta» del repartidor | ✅ |
 | 8 | Despliegue: imágenes Docker, Compose de producción con HTTPS automático (Caddy) y guía para una VM. Probado en local; sin instancia pública | ✅ |
@@ -199,7 +199,7 @@ GET/POST/DELETE /api/users   gestión de usuarios (COORDINADOR)
 
 ## Optimizaciones asíncronas
 
-Calcular las rutas tarda segundos, así que la API no espera: guarda un trabajo, lo manda a Kafka y responde enseguida.
+Calcular las rutas tarda segundos, así que la API no espera: guarda un trabajo, deja el mensaje para Kafka en un *outbox* (en la misma transacción) y responde enseguida.
 
 ```
 POST /api/optimizations   {"deliveryDate": "2026-12-14", "warehouseId": "…" (opcional si solo hay uno)}
@@ -210,12 +210,12 @@ GET  /api/optimizations?date=2026-12-14      los más recientes (sin rutas)
 
 | Estado | Significado |
 |---|---|
-| `QUEUED` | Guardado y publicado en Kafka |
+| `QUEUED` | Guardado; su mensaje está en el outbox o ya en Kafka |
 | `RUNNING` | El optimizador ha empezado a calcular |
 | `COMPLETED` | Hay rutas por furgoneta, `totalKm` y `baselineKm` |
 | `FAILED` | Sin solución (un motivo legible en `failureReason`) o el optimizador no pudo procesarlo |
 
-Errores: **422** si no hay almacén, furgonetas o paradas para ese día; **409** si ya hay un cálculo en curso para ese almacén y día (lo garantiza un índice único parcial en la base de datos, no solo el código); **503** si el mensaje no se entrega a Kafka en unos segundos (el trabajo queda `FAILED`; el productor tiene plazos acotados, así que la petición HTTP no espera un minuto).
+Errores: **422** si no hay almacén, furgonetas o paradas para ese día; **409** si ya hay un cálculo en curso para ese almacén y día (lo garantiza un índice único parcial en la base de datos, no solo el código); **503** solo si la base de datos no responde. Si Kafka no está disponible, la petición se acepta igual (202): el mensaje espera en el outbox y sale cuando vuelva.
 
 **Idempotencia.** Kafka entrega *al menos una vez*, así que cualquier mensaje puede llegar repetido o fuera de orden. La API aplica cada resultado con un `UPDATE … WHERE status IN (…)`: la base de datos decide de forma atómica si el mensaje aún procede, de modo que un resultado repetido, un aviso de inicio tardío o un `failed` posterior a un `completed` no cambian nada (los estados finales no se deshacen). El optimizador, que no tiene base de datos, recuerda los últimos trabajos atendidos para no recalcular un duplicado; eso solo ahorra CPU, la garantía está en la API.
 
@@ -223,13 +223,29 @@ Errores: **422** si no hay almacén, furgonetas o paradas para ese día; **409**
 
 - Un problema sin solución es definitivo: se publica `optimization.failed` sin reintentar.
 - Un fallo inesperado del optimizador se reintenta dos veces (sin recalcular si lo que falló fue publicar el resultado) y, si persiste, publica `optimization.failed`.
-- Una petición ilegible cuyo trabajo se identifica (la clave del mensaje es su id) también publica `optimization.failed`; si no hay forma de saber de qué trabajo es, se descarta con un log sin bloquear los siguientes.
-- La API reintenta durante un minuto (pausas crecientes) si no puede guardar un resultado, por ejemplo con la base de datos caída.
+- Una petición ilegible cuyo trabajo se identifica (la clave del mensaje es su id) también publica `optimization.failed`; si no hay forma de saber de qué trabajo es, no se avisa a nadie. En ambos casos el mensaje se conserva en el dead letter y no bloquea los siguientes.
+- La API reintenta durante un minuto (pausas crecientes) si no puede guardar un resultado, por ejemplo con la base de datos caída. Si sigue sin poder, el mensaje se aparta al dead letter (ver más abajo).
 - Las peticiones con más de una hora (por ejemplo, al reiniciar el optimizador con un grupo nuevo, que relee el topic) se ignoran: la API ya habrá cerrado ese trabajo.
 
 Y como red de seguridad para lo que ninguno de esos caminos cubra (un mensaje perdido, el proceso muriendo entre guardar y publicar, la base de datos caída más de un minuto), un **vigilante** en la API marca `FAILED` todo trabajo `QUEUED` o `RUNNING` que lleve más de 10 minutos (`RUTAFLEX_JOBS_TIMEOUT`), con el motivo «su resultado nunca llegó», y ese día puede volver a pedirse. Si el resultado llegase tarde, se ignora: `FAILED` es final.
 
-**Limitación conocida.** Guardar el trabajo y publicar el mensaje son dos pasos; si el proceso muere entre ambos el trabajo espera hasta que el vigilante lo cierra (10 minutos) en vez de arrancar solo. El patrón *outbox* lo resolvería del todo y es la mejora de la Fase 5.
+### Outbox: no se pierde ninguna petición
+
+Guardar el trabajo y publicar el mensaje no pueden ser dos pasos independientes: si el proceso muriera entre ambos, habría un trabajo sin mensaje. Por eso la API guarda el trabajo **y** el mensaje (tabla `outbox_event`) en la **misma transacción**, y un proceso aparte (`OutboxRelay`, cada 500 ms) los entrega a Kafka:
+
+- Entrega **al menos una vez**: si el proceso muere tras enviar y antes de anotarlo, el mensaje se reenvía y el optimizador ignora el duplicado.
+- Con Kafka caído la petición se acepta igual; los mensajes esperan en orden y salen al volver. Si no vuelve en 10 minutos, el vigilante cierra el trabajo (`FAILED`) y el resultado tardío, si llegara, se ignora.
+- Varias instancias de la API no se pisan (`FOR UPDATE SKIP LOCKED`). Lo ya entregado se borra al cabo de un día (`rutaflex.outbox.retention`).
+- Métricas: `rutaflex.outbox.pending` (cuántos esperan) y `rutaflex.outbox.published`.
+
+### Dead letter: lo que no se puede procesar no se pierde ni bloquea
+
+Cada topic tiene su dead letter, `<topic>.DLT` (`optimization.requested.DLT`, `optimization.completed.DLT`…). Un mensaje va allí, con la causa en sus cabeceras, cuando:
+
+- **No se puede leer** (JSON roto, sin id de trabajo): directamente, sin reintentos, porque no se va a arreglar solo.
+- **Se puede leer pero no procesar** tras los reintentos: la API reintenta un minuto con pausas crecientes y el optimizador dos veces.
+
+Así un mensaje envenenado no frena a los siguientes y queda guardado para investigarlo o reenviarlo. Contador `rutaflex.kafka.dead.lettered{topic}`. Alcance: los reintentos son *bloqueantes* con pausas (no hay topics de reintento intermedios), lo que basta para un solo consumidor por topic. Reenviar desde el dead letter es manual.
 
 ## Optimizador (`optimizer-service`)
 
