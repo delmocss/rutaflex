@@ -80,6 +80,29 @@ class JobReaperTest extends AbstractApiTest {
     }
 
     @Test
+    void closingAJobAlsoDropsItsUndeliveredMessageFromTheOutboxButKeepsTheOthers() {
+        warehouse();
+        UUID stale = insertJob("QUEUED", 3600, "2026-12-05");
+        UUID recent = insertJob("QUEUED", 0, "2026-12-06");
+        for (UUID job : new UUID[] {stale, recent}) {
+            jdbc.update("INSERT INTO outbox_event (topic, message_key, payload) VALUES ('optimization.requested', ?, '{}')",
+                    job.toString());
+        }
+        jdbc.update("INSERT INTO outbox_event (topic, message_key, payload, sent_at) "
+                + "VALUES ('optimization.requested', ?, '{}', now())", stale.toString());
+
+        await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(statusOf(stale)).isEqualTo("FAILED"));
+
+        // El pendiente del trabajo cerrado desaparece; el del trabajo vigente y el ya entregado se quedan.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_event WHERE message_key = ? AND sent_at IS NULL",
+                Integer.class, stale.toString())).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_event WHERE message_key = ? AND sent_at IS NULL",
+                Integer.class, recent.toString())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_event WHERE message_key = ? AND sent_at IS NOT NULL",
+                Integer.class, stale.toString())).isEqualTo(1);
+    }
+
+    @Test
     void afterTheJobIsClosedTheSameDayCanBeRequestedAgain() {
         warehouse();
         UUID stuck = insertJob("QUEUED", 3600, "2026-12-10");
