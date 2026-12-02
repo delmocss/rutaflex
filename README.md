@@ -21,6 +21,10 @@ Optimización de rutas de reparto para una pequeña empresa de paquetería: reci
 
 ## Interfaz
 
+![Demo: entrar, optimizar un día, ver los resultados y la ruta del repartidor](docs/images/demo.gif)
+
+_Grabación de la demo local: entrar como coordinador, optimizar el día, revisar los resultados y, como repartidor, ver «Mi ruta»._
+
 Angular 21 + Leaflet (`frontend/`), con cuatro vistas y una paleta cálida y apagada:
 
 | Vista | Qué hace |
@@ -60,7 +64,7 @@ docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env up -d --
 # http://localhost  ->  entra como `coordinador` / `rutaflex-demo` y pulsa «Optimizar»
 ```
 
-La primera construcción tarda unos minutos. Toda la pila ocupa unos 1,2 GB de RAM. Para una VM con dominio o IP pública, [`deploy/README.md`](deploy/README.md) explica la instalación con HTTPS.
+Con los datos de ejemplo, la demo arranca ya con una primera optimización calculada (tarda unos 35 s), así que el repartidor ve su ruta desde el principio. `docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env down -v` borra todo lo que hayas cambiado y vuelve al estado inicial. La primera construcción tarda unos minutos. Toda la pila ocupa unos 1,2 GB de RAM. Para una VM con dominio o IP pública, [`deploy/README.md`](deploy/README.md) explica la instalación con HTTPS.
 
 ## Arquitectura
 
