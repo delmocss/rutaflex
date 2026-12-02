@@ -268,6 +268,10 @@ class RutaFlexEndToEndIT {
 
         assertThat(job.get("status").asText()).isEqualTo("FAILED");
         assertThat(job.get("failureReason").asText()).contains("could not be read");
+        // Y el mensaje original se conserva en el dead letter, con la causa, para poder investigarlo.
+        ConsumerRecord<String, String> dead = awaitDeadLetter("optimization.requested.DLT", id);
+        assertThat(dead.value()).contains("sin sentido");
+        assertThat(new String(dead.headers().lastHeader("x-failure-reason").value())).contains("could not be read");
     }
 
     // ---- seguridad: la API real, con sus jars, exige sesion y respeta los roles ----
@@ -441,6 +445,24 @@ class RutaFlexEndToEndIT {
         try (KafkaProducer<String, String> producer = new KafkaProducer<>(props)) {
             producer.send(new ProducerRecord<>(topic, key, value)).get();
         }
+    }
+
+    /** Espera (hasta 20 s) a que el mensaje con esa clave aparezca en el topic de dead letter. */
+    private static ConsumerRecord<String, String> awaitDeadLetter(String topic, String key) throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        while (System.nanoTime() < deadline) {
+            try {
+                for (ConsumerRecord<String, String> record : recordsOf(topic)) {
+                    if (key.equals(record.key())) {
+                        return record;
+                    }
+                }
+            } catch (RuntimeException topicNotThereYet) {
+                // el topic todavia no existe
+            }
+            Thread.sleep(500);
+        }
+        throw new AssertionError("no message with key " + key + " reached " + topic);
     }
 
     /** Todo lo publicado en el topic desde el principio (sin grupo ni confirmaciones). */

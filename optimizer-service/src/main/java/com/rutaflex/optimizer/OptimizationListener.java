@@ -22,11 +22,14 @@ class OptimizationListener {
 
     private final OptimizationHandler handler;
     private final FailureReporter failures;
+    private final DeadLetters deadLetters;
     private final ObjectMapper json;
 
-    OptimizationListener(OptimizationHandler handler, FailureReporter failures, ObjectMapper json) {
+    OptimizationListener(OptimizationHandler handler, FailureReporter failures, DeadLetters deadLetters,
+                         ObjectMapper json) {
         this.handler = handler;
         this.failures = failures;
+        this.deadLetters = deadLetters;
         this.json = json;
     }
 
@@ -37,15 +40,20 @@ class OptimizationListener {
             request = json.readValue(record.value(), OptimizationRequested.class);
         } catch (JsonProcessingException | IllegalArgumentException e) {
             log.error("Unreadable optimization request (key {}): {}", record.key(), e.getMessage());
-            failures.report(record.key(), record.value(),
-                    "The optimization request could not be read by the optimizer", 1);
+            reject(record, "The optimization request could not be read by the optimizer");
             return;
         }
         if (request == null || request.jobId() == null) {
             log.error("Optimization request without jobId (key {})", record.key());
-            failures.report(record.key(), record.value(), "The optimization request has no job id", 1);
+            reject(record, "The optimization request has no job id");
             return;
         }
         handler.handle(request, Instant.ofEpochMilli(record.timestamp()));
+    }
+
+    /** Una peticion que no se puede atender nunca: se avisa a la API (si se sabe el trabajo) y se aparta al dead letter. */
+    private void reject(ConsumerRecord<String, String> record, String reason) {
+        failures.report(record.key(), record.value(), reason, 1);
+        deadLetters.send(record.topic(), record.key(), record.value(), reason);
     }
 }

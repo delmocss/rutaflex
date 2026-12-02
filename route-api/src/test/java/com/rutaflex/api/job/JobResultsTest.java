@@ -19,6 +19,7 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -228,14 +229,21 @@ class JobResultsTest extends AbstractApiTest {
     // ---- mensajes ilegibles ----
 
     @Test
-    void anUnreadableMessageIsDiscardedAndDoesNotBlockTheTopic() throws Exception {
+    void anUnreadableMessageGoesStraightToTheDeadLetterTopicAndDoesNotBlockTheOnesAfterIt() throws Exception {
         publishRaw(Topics.OPTIMIZATION_COMPLETED, "bad", "this is not json");
         publishRaw(Topics.OPTIMIZATION_COMPLETED, "bad", "{\"jobId\": \"not-a-uuid\"}");
+        publishRaw(Topics.OPTIMIZATION_COMPLETED, "empty", "{}");
         UUID real = insertJob("QUEUED");
 
         publish(Topics.OPTIMIZATION_COMPLETED, real, completed(real, 7));
 
         awaitStatus(real, "COMPLETED");
+        // Los tres ilegibles estan en el dead letter, con su contenido original y la causa en las cabeceras.
+        var dead = readDeadLetters(Topics.deadLetterOf(Topics.OPTIMIZATION_COMPLETED), 3);
+        assertThat(dead).extracting(ConsumerRecord::value)
+                .contains("this is not json", "{\"jobId\": \"not-a-uuid\"}", "{}");
+        assertThat(dead).allSatisfy(record -> assertThat(new String(
+                record.headers().lastHeader("kafka_dlt-exception-message").value())).isNotBlank());
     }
 
     @Test
