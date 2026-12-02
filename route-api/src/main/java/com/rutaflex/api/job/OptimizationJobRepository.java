@@ -105,15 +105,26 @@ class OptimizationJobRepository {
                 .update() == 1;
     }
 
-    /** Marca FAILED los trabajos activos que llevan mas de {@code seconds} segundos; devuelve cuantos. */
+    /**
+     * Marca FAILED los trabajos activos que llevan mas de {@code seconds} segundos; devuelve cuantos. En la misma
+     * sentencia retira del outbox sus mensajes aun sin entregar: si Kafka estuvo caido tanto rato, no tiene
+     * sentido calcular despues algo que ya se dio por fallido (y el resultado se ignoraria).
+     */
     int failStale(long seconds, String reason) {
         return jdbc.sql("""
-                        UPDATE optimization_job SET status = 'FAILED', failure_reason = :reason, finished_at = now()
-                         WHERE status IN ('QUEUED', 'RUNNING')
-                           AND requested_at < now() - make_interval(secs => :seconds)""")
+                        WITH closed AS (
+                            UPDATE optimization_job SET status = 'FAILED', failure_reason = :reason, finished_at = now()
+                             WHERE status IN ('QUEUED', 'RUNNING')
+                               AND requested_at < now() - make_interval(secs => :seconds)
+                            RETURNING id),
+                        dropped AS (
+                            DELETE FROM outbox_event
+                             WHERE sent_at IS NULL AND message_key IN (SELECT id::text FROM closed))
+                        SELECT count(*) FROM closed""")
                 .param("reason", reason)
                 .param("seconds", seconds)
-                .update();
+                .query(Integer.class)
+                .single();
     }
 
     private static Row map(ResultSet rs, int row) throws SQLException {
