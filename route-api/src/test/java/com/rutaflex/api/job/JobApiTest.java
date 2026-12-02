@@ -20,6 +20,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 
+// Necesita el relay del outbox (comprueba que el mensaje llega al topic); su contexto se cierra al acabar para que
+// su relay no entregue los mensajes de otros tests.
+@org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
+@org.springframework.test.context.TestPropertySource(properties = "rutaflex.outbox.enabled=true")
 class JobApiTest extends AbstractApiTest {
 
     private static final String DAY = "2026-12-14";

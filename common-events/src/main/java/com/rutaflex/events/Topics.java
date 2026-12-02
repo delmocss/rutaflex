@@ -12,8 +12,16 @@ public final class Topics {
     /** El optimizador devuelve las rutas calculadas. */
     public static final String OPTIMIZATION_COMPLETED = "optimization.completed";
 
-    /** Dead letter: mensajes que siguen fallando tras los reintentos. El trabajo queda FALLIDO. */
+    /** El optimizador avisa de que no pudo atender una peticion: el trabajo queda FALLIDO (es un aviso, no el dead letter). */
     public static final String OPTIMIZATION_FAILED = "optimization.failed";
+
+    /**
+     * Dead letter de un topic: ahi acaba un mensaje que no se pudo procesar ni reintentando (o que es ilegible),
+     * con la causa en sus cabeceras, para poder investigarlo o reenviarlo sin que bloquee a los demas.
+     */
+    public static String deadLetterOf(String topic) {
+        return topic + ".DLT";
+    }
 
     private Topics() {
     }

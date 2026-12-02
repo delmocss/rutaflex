@@ -68,6 +68,8 @@ class OptimizationFailuresTest {
             .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
     private final Recorder publisher = new Recorder();
     private final FailureReporter reporter = new FailureReporter(publisher, json);
+    private final List<String> deadLettered = new ArrayList<>();
+    private final DeadLetters deadLetters = (topic, key, value, reason) -> deadLettered.add(topic + "|" + key + "|" + reason);
 
     /** Cuenta los cálculos reales para poder afirmar que un reintento no recalcula. */
     private RouteOptimizer countingOptimizer() {
@@ -132,7 +134,7 @@ class OptimizationFailuresTest {
     // ---- listener ----
 
     private OptimizationListener listener() {
-        return new OptimizationListener(new OptimizationHandler(countingOptimizer(), publisher), reporter, json);
+        return new OptimizationListener(new OptimizationHandler(countingOptimizer(), publisher), reporter, deadLetters, json);
     }
 
     private ConsumerRecord<String, String> record(String key, String value, Instant at) {
@@ -163,6 +165,7 @@ class OptimizationFailuresTest {
             assertThat(failure.reason()).contains("could not be read");
         });
         assertThat(publisher.optimizations).isZero();
+        assertThat(deadLettered).singleElement().asString().startsWith("optimization.requested|" + id + "|").contains("could not be read");
     }
 
     @Test
@@ -179,6 +182,8 @@ class OptimizationFailuresTest {
         listener().onRequested(record("garbage", "esto no es json", Instant.now()));
 
         assertThat(publisher.events).isEmpty();
+        // Aunque no haya a quien avisar, se conserva en el dead letter para investigarlo.
+        assertThat(deadLettered).singleElement().asString().startsWith("optimization.requested|garbage|");
     }
 
     // ---- gestor de errores y reintentos ----

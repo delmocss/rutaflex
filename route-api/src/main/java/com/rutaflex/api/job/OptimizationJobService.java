@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rutaflex.api.common.ConflictException;
 import com.rutaflex.api.common.NotFoundException;
-import com.rutaflex.api.common.ServiceUnavailableException;
 import com.rutaflex.api.common.UnprocessableException;
 import com.rutaflex.api.stop.StopResponse;
 import com.rutaflex.api.stop.StopService;
@@ -16,6 +15,7 @@ import com.rutaflex.events.OptimizationCompleted;
 import com.rutaflex.events.OptimizationCompleted.VehicleRoute;
 import com.rutaflex.events.OptimizationRequested;
 import com.rutaflex.events.OptimizationRequested.GeoPoint;
+import com.rutaflex.events.Topics;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -28,15 +28,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Pide optimizaciones y refleja su avance. Pedir es asíncrono: se guarda el trabajo (QUEUED), se publica el
- * problema en Kafka y se responde sin esperar al cálculo. El resultado vuelve por Kafka y lo aplican los
- * métodos {@code on*}, que son idempotentes: Kafka entrega al menos una vez, así que el mismo mensaje puede
- * llegar repetido, y un mensaje tardío no debe deshacer un estado final.
+ * Pide optimizaciones y refleja su avance. Pedir es asíncrono: se guarda el trabajo (QUEUED) y, en la misma
+ * transacción, el mensaje con el problema en el outbox ({@link OutboxRelay} lo entrega a Kafka); se responde sin
+ * esperar al cálculo. El resultado vuelve por Kafka y lo aplican los métodos {@code on*}, que son idempotentes:
+ * Kafka entrega al menos una vez, así que el mismo mensaje puede llegar repetido, y un mensaje tardío no debe
+ * deshacer un estado final.
  *
- * <p>Limitación conocida: el trabajo se guarda y el mensaje se publica en dos pasos. Si el proceso muere entre
- * ambos, el trabajo se queda en QUEUED sin mensaje. El patrón outbox lo resuelve y es la mejora prevista.
+ * <p>Gracias al outbox no puede haber un trabajo guardado sin su mensaje (ni al revés): si el proceso muere, o
+ * Kafka no responde, el mensaje sigue en la base de datos y sale en cuanto se pueda.
  */
 @Service
 public class OptimizationJobService {
@@ -52,22 +54,23 @@ public class OptimizationJobService {
     private final WarehouseService warehouses;
     private final VehicleService vehicles;
     private final StopService stops;
-    private final OptimizationRequestPublisher publisher;
+    private final OutboxRepository outbox;
     private final ObjectMapper json;
     private final JobMetrics metrics;
 
     OptimizationJobService(OptimizationJobRepository jobs, WarehouseService warehouses, VehicleService vehicles,
-                           StopService stops, OptimizationRequestPublisher publisher, ObjectMapper json,
+                           StopService stops, OutboxRepository outbox, ObjectMapper json,
                            JobMetrics metrics) {
         this.jobs = jobs;
         this.warehouses = warehouses;
         this.vehicles = vehicles;
         this.stops = stops;
-        this.publisher = publisher;
+        this.outbox = outbox;
         this.json = json;
         this.metrics = metrics;
     }
 
+    @Transactional
     public JobResponse request(LocalDate deliveryDate, UUID warehouseId) {
         WarehouseResponse warehouse = resolveWarehouse(warehouseId);
         List<VehicleResponse> fleet = vehicles.listByWarehouse(warehouse.id());
@@ -85,37 +88,16 @@ public class OptimizationJobService {
         } catch (DuplicateKeyException e) {
             throw new ConflictException("An optimization for this warehouse and day is already in progress");
         }
+        try {
+            outbox.add(Topics.OPTIMIZATION_REQUESTED, id.toString(),
+                    json.writeValueAsString(problem(id, deliveryDate, warehouse, fleet, dayStops)));
+        } catch (JsonProcessingException e) {
+            // Falla antes de guardar nada: la transaccion entera se deshace, tambien el trabajo.
+            throw new IllegalStateException("Could not serialise the optimization request", e);
+        }
         metrics.requested();
-
-        try {
-            publisher.publish(problem(id, deliveryDate, warehouse, fleet, dayStops));
-        } catch (RuntimeException e) {
-            // El trabajo no esta realmente en cola: se deja constancia y se avisa, en vez de dejarlo colgado.
-            // Si ni siquiera eso se puede guardar, el 503 se da igual y el vigilante lo cerrara despues.
-            try {
-                if (jobs.markFailed(id, "The job could not be queued: the message could not be delivered to Kafka")) {
-                    metrics.failed();
-                }
-            } catch (RuntimeException markFailure) {
-                log.error("Job {}: could not mark it FAILED after a publish failure; the reaper will", id, markFailure);
-            }
-            throw new ServiceUnavailableException("The optimization could not be queued, try again shortly", e);
-        }
-        return accepted(id, warehouse.id(), deliveryDate);
-    }
-
-    /**
-     * Respuesta al pedir: lo que se acaba de guardar. Si la lectura falla justo despues de publicar, el
-     * trabajo ya esta en marcha, asi que se devuelve el estado inicial en vez de un error que invitaria a repetirlo.
-     */
-    private JobResponse accepted(UUID id, UUID warehouseId, LocalDate deliveryDate) {
-        try {
-            return get(id);
-        } catch (RuntimeException e) {
-            log.warn("Job {}: accepted, but reading it back failed; answering with its initial state", id, e);
-            return new JobResponse(id, warehouseId, deliveryDate, JobStatus.QUEUED, null, null, null,
-                    java.time.Instant.now(), null, null, null, null);
-        }
+        // Leerlo dentro de la transaccion: si falla, se deshace todo (tampoco queda el mensaje) y reintentar es seguro.
+        return get(id);
     }
 
     public JobResponse get(UUID id) {
