@@ -10,7 +10,7 @@ Optimización de rutas de reparto para una pequeña empresa de paquetería: reci
 |---|---|---|
 | 1 | Esqueleto: Maven multi-módulo, `docker compose`, Flyway, CI | ✅ |
 | 2 | Almacén, furgonetas y paradas (PostGIS), importación CSV, dataset de ejemplo | ✅ |
-| 2b | UI (Angular + Leaflet): portada, planificación con rutas sobre el mapa, historial de resultados y gestión de datos (sin login todavía) | ✅ |
+| 2b | UI (Angular + Leaflet): portada, planificación con rutas sobre el mapa, historial de resultados y gestión de datos (el login llegó en la fase 7) | ✅ |
 | 3 | Optimizador con Timefold (resuelve solo, sin Kafka): restricciones y comparación con la línea base | ✅ |
 | 4 | Kafka: trabajo asíncrono con estado (202 + id), consumidores idempotentes, test de extremo a extremo | ✅ |
 | 5 | Opcionales de Kafka: patrón outbox en la API y dead letter (`<topic>.DLT`) con reintentos en ambos servicios | ✅ |
@@ -227,7 +227,7 @@ Errores: **422** si no hay almacén, furgonetas o paradas para ese día; **409**
 - La API reintenta durante un minuto (pausas crecientes) si no puede guardar un resultado, por ejemplo con la base de datos caída. Si sigue sin poder, el mensaje se aparta al dead letter (ver más abajo).
 - Las peticiones con más de una hora (por ejemplo, al reiniciar el optimizador con un grupo nuevo, que relee el topic) se ignoran: la API ya habrá cerrado ese trabajo.
 
-Y como red de seguridad para lo que ninguno de esos caminos cubra (un mensaje perdido, el proceso muriendo entre guardar y publicar, la base de datos caída más de un minuto), un **vigilante** en la API marca `FAILED` todo trabajo `QUEUED` o `RUNNING` que lleve más de 10 minutos (`RUTAFLEX_JOBS_TIMEOUT`), con el motivo «su resultado nunca llegó», y ese día puede volver a pedirse. Si el resultado llegase tarde, se ignora: `FAILED` es final.
+Y como red de seguridad para lo que ninguno de esos caminos cubra (un mensaje perdido, Kafka caído durante mucho rato, la base de datos caída más de un minuto), un **vigilante** en la API marca `FAILED` todo trabajo `QUEUED` o `RUNNING` que lleve más de 10 minutos (`RUTAFLEX_JOBS_TIMEOUT`), con el motivo «su resultado nunca llegó», y ese día puede volver a pedirse. Si el resultado llegase tarde, se ignora: `FAILED` es final.
 
 ### Outbox: no se pierde ninguna petición
 
