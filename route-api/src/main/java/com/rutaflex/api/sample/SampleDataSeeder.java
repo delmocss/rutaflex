@@ -1,6 +1,7 @@
 package com.rutaflex.api.sample;
 
 import com.rutaflex.api.common.GeoPoint;
+import com.rutaflex.api.job.OptimizationJobService;
 import com.rutaflex.api.stop.ImportResult;
 import com.rutaflex.api.stop.StopImportService;
 import com.rutaflex.api.stop.StopService;
@@ -46,15 +47,18 @@ public class SampleDataSeeder implements ApplicationRunner {
     private final StopService stops;
     private final StopImportService stopImport;
     private final TransactionTemplate transaction;
+    private final OptimizationJobService jobs;
 
     SampleDataSeeder(SampleDataProperties properties, WarehouseService warehouses, VehicleService vehicles,
-                     StopService stops, StopImportService stopImport, PlatformTransactionManager transactionManager) {
+                     StopService stops, StopImportService stopImport, PlatformTransactionManager transactionManager,
+                     OptimizationJobService jobs) {
         this.properties = properties;
         this.warehouses = warehouses;
         this.vehicles = vehicles;
         this.stops = stops;
         this.stopImport = stopImport;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.jobs = jobs;
     }
 
     @Override
@@ -67,6 +71,19 @@ public class SampleDataSeeder implements ApplicationRunner {
         LocalDate date = properties.deliveryDate() != null ? properties.deliveryDate() : LocalDate.now();
         ImportResult result = transaction.execute(status -> seed(date));
         log.info("Sample data loaded: 1 warehouse, 4 vehicles and {} stops for {}", result.imported(), date);
+        if (properties.optimizeOnStart()) {
+            requestFirstOptimization(date);
+        }
+    }
+
+    /** Un fallo aqui no debe impedir el arranque: la demo sigue siendo usable, solo sin ruta de partida. */
+    private void requestFirstOptimization(LocalDate date) {
+        try {
+            jobs.request(date, null);
+            log.info("First optimization requested for {}", date);
+        } catch (RuntimeException e) {
+            log.warn("Could not request the first optimization for {}: {}", date, e.getMessage());
+        }
     }
 
     private ImportResult seed(LocalDate date) {
